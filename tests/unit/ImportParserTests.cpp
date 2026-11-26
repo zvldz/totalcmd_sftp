@@ -388,6 +388,86 @@ TEST_CASE("superputty: SSH sessions are listed by their id, the rest left out")
     CHECK(adapter.EnumerateCustomPath(other).status == sftp::EnumerationStatus::Unreachable);
 }
 
+TEST_CASE("superputty: a collection brings the sessions of its file, under its id")
+{
+    TempDir dir("superputty-col");
+    dir.Dir("sub");
+    const std::string abs = dir.File("abs.xml",
+        "<ArrayOfSessionData>\n"
+        "  <SessionData SessionId=\"x\" Host=\"x.example\" Proto=\"SSH\" />\n"
+        "</ArrayOfSessionData>\n");
+    std::string absUrl = "file:///" + abs;
+    for (char& c : absUrl)
+        if (c == '\\') c = '/';
+    const std::string xml = dir.File("Sessions.XML",
+        "<ArrayOfSessionData>\n"
+        "  <SessionData SessionId=\"local\" Host=\"a.example\" Proto=\"SSH\" />\n"
+        "  <SessionData SessionId=\"ops\" CollectionID=\"/Ops/\" CollectionLocation=\"sub\\ops.xml\" />\n"
+        "  <SessionData SessionId=\"web\" CollectionID=\"web\" CollectionLocation=\"https://example.com/s.xml\" />\n"
+        "  <SessionData SessionId=\"abs\" CollectionID=\"abs\" CollectionLocation=\"" + absUrl + "\" />\n"
+        "</ArrayOfSessionData>\n");
+    dir.File("sub\\ops.xml",
+        "<ArrayOfSessionData>\n"
+        "  <SessionData SessionId=\"/db\" Host=\"db.example\" Port=\"2200\" Proto=\"SSH\" />\n"
+        "  <SessionData SessionId=\"loop\" CollectionID=\"loop\" CollectionLocation=\"..\\Sessions.XML\" />\n"
+        "  <SessionData SessionId=\"more\" CollectionID=\"more\" CollectionLocation=\"more.xml\" />\n"
+        "</ArrayOfSessionData>\n");
+    const std::string more = dir.File("sub\\more.xml",
+        "<ArrayOfSessionData>\n"
+        "  <SessionData SessionId=\"cache\" Host=\"cache.example\" Port=\"2201\" Proto=\"SSH\" />\n"
+        "</ArrayOfSessionData>\n");
+
+    sftp::SuperPuttyAdapter adapter;
+    auto names = Names(adapter.EnumerateCustomPath(xml));
+    CHECK_EQ(names.size(), size_t(4));
+    CHECK(Has(names, "local"));
+    CHECK(Has(names, "Ops/db"));
+    CHECK(Has(names, "Ops/more/cache"));
+    CHECK(Has(names, "abs/x"));
+
+    Loaded l;
+    Load(adapter, xml, "Ops/more/cache", l);
+    CHECK(l.ok);
+    CHECK_EQ(l.settings.server, std::string("cache.example:2201"));
+
+    // An edit of a collection file is a change of the source.
+    const std::string before = adapter.CustomPathStamp(xml);
+    dir.File("sub\\more.xml",
+        "<ArrayOfSessionData>\n"
+        "  <SessionData SessionId=\"cache\" Host=\"cache.example\" Proto=\"SSH\" />\n"
+        "  <SessionData SessionId=\"queue\" Host=\"queue.example\" Proto=\"SSH\" />\n"
+        "</ArrayOfSessionData>\n");
+    HANDLE h = CreateFileA(more.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    FILETIME old{ 0x12345678u, 0x01D00000u };
+    SetFileTime(h, nullptr, nullptr, &old);
+    CloseHandle(h);
+    CHECK(adapter.CustomPathStamp(xml) != before);
+    names = Names(adapter.EnumerateCustomPath(xml));
+    CHECK_EQ(names.size(), size_t(5));
+    CHECK(Has(names, "Ops/more/queue"));
+}
+
+TEST_CASE("kitty: a template needs neither host nor SSH")
+{
+    TempDir dir("kitty-template");
+    dir.File("base",
+        "Protocol\\telnet\\\r\n"
+        "UserName\\deploy\\\r\n"
+        "TryAgent\\0\\\r\n"
+        "PublicKeyFile\\C:%5Ckeys%5Cid.ppk\\\r\n");
+    tConnectSettings s;
+    sftp::SessionDependency dep;
+    CHECK(sftp::KittyAdapter::LoadTemplate(dir.path, "base", false, &s, &dep));
+    CHECK(s.server.empty());
+    CHECK_EQ(s.user, std::string("deploy"));
+    CHECK_EQ(s.privkeyfile, std::string("C:\\keys\\id.ppk"));
+    CHECK(!s.useagent);
+    tConnectSettings none;
+    CHECK(!sftp::KittyAdapter::LoadTemplate(dir.path, "missing", false, &none, &dep));
+}
+
 TEST_CASE("superputty: arguments set port, user, key and password; a route refuses")
 {
     sftp::SuperPuttyArgs args;

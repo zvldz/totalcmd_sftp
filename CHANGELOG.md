@@ -292,7 +292,11 @@ side works; full operation of the extra build there is not guaranteed.
   refuses until the session is copied with F5. The extra PuTTY arguments
   are read too: a key, port, user or password given there is used; a
   `-J`, `-proxycmd` or `-nc` refuses the session instead of connecting
-  straight to the host.
+  straight to the host. A SuperPuTTY set to start KiTTY has its session
+  profiles read from KiTTY. Collections, rows that stand for the sessions
+  of another local file, show those sessions under the row's id; a web
+  address is not downloaded. A portable copy's settings are read from
+  beside its `Sessions.XML` when the profile has none.
 - **The plugin's own folders are translated.** `[Imports]`,
   `[Active Sessions]`, `[Proxies]`, `[Refresh]`, `[Add custom location...]`,
   `[Manage custom locations]`, `[Disconnect All]` and the "not currently

@@ -381,7 +381,24 @@ bool KittyAdapter::LoadSettings(const ExternalSessionEntry& entry,
         dir = NormalizeCustomPath(entry.sourceOrigin);
     }
     if (dir.empty()) return false;
+    return LoadSessionFile(dir, entry, true, out, dependency);
+}
 
+bool KittyAdapter::LoadTemplate(const std::string& sessionsDir, const std::string& name,
+                                bool passwordPresenceOnly, pConnectSettings out,
+                                SessionDependency* dependency)
+{
+    if (!out || sessionsDir.empty()) return false;
+    ExternalSessionEntry entry;
+    entry.displayName          = name;
+    entry.passwordPresenceOnly = passwordPresenceOnly;
+    return LoadSessionFile(sessionsDir, entry, false, out, dependency);
+}
+
+bool KittyAdapter::LoadSessionFile(const std::string& dir, const ExternalSessionEntry& entry,
+                                   bool requireHost, pConnectSettings out,
+                                   SessionDependency* dependency)
+{
     // KiTTY encodes the file name from the system codepage; a UTF-8 spelling
     // is tried first in case a copy came from elsewhere.
     std::string filePath = JoinPath(dir, PuttyUrlEncode(entry.displayName).c_str());
@@ -404,15 +421,17 @@ bool KittyAdapter::LoadSettings(const ExternalSessionEntry& entry,
     }
 
     // Protocol gate — same as EnumerateSessionsDir, in case a subsequent
-    // KiTTY edit changed the transport away from SSH.
+    // KiTTY edit changed the transport away from SSH. A template takes the
+    // protocol from its caller's command line.
     std::string proto;
-    if (!KittyString(content, "Protocol", proto) ||
-        _stricmp(proto.c_str(), "ssh") != 0) {
+    if (requireHost && (!KittyString(content, "Protocol", proto) ||
+                        _stricmp(proto.c_str(), "ssh") != 0)) {
         return false;
     }
 
     std::string host;
-    if (!KittyString(content, "HostName", host) || host.empty()) return false;
+    KittyString(content, "HostName", host);
+    if (requireHost && host.empty()) return false;
 
     DWORD port = 0;
     const bool hasPort = KittyDword(content, "PortNumber", port);

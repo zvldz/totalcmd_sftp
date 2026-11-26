@@ -16,6 +16,14 @@ namespace sftp {
 // <PuttyDefaultParameters>, added to every session's command line.
 //
 // Custom channel: a `Sessions.XML` the user picks (a portable install).
+// SuperPuTTY reads the settings file from the profile first, then beside
+// its exe; for a picked file, the folder holding it and the one above
+// stand in for the exe's.
+//
+// The PuTTY sessions come from KiTTY instead when <PuttyExe> is named
+// "kitty…": the Sessions folder beside that exe if there is one,
+// HKCU\Software\9bis.com\KiTTY\Sessions otherwise (KittyAdapter /
+// PuttyAdapter).
 //
 // Sessions.XML is an `<ArrayOfSessionData>` of `<SessionData>` elements,
 // every field an attribute:
@@ -23,15 +31,19 @@ namespace sftp {
 //   Proto              → only "SSH" is listed
 //   Host / Port        → server, over the PuTTY session's
 //   Username           → user, over the PuTTY session's when not empty
-//   PuttySession       → the PuTTY registry session read for the rest: key,
-//                        agent, codepage, proxy, jump host (PuttyAdapter);
-//                        a missing one is PuTTY's "Default Settings"
+//   PuttySession       → the PuTTY session read for the rest: key, agent,
+//                        codepage, proxy, jump host; a missing one is
+//                        "Default Settings"
 //   ExtraArgs          → -i, -P, -l, -pw, -agent / -noagent are taken over;
 //                        -J, -proxycmd, -nc, -load and another protocol are
 //                        a route the plugin does not reproduce: refused
-//   CollectionLocation → a link to another sessions file: not followed
-// The file keeps no password; one given with `-pw` in ExtraArgs is read
-// when the session is connected, the cache only marks that there is one.
+//   CollectionLocation → the entry stands for the sessions of another file,
+//                        their ids under its CollectionID; a local path or
+//                        file:// (relative to the file naming it), not a
+//                        web address
+// The file keeps no password; one given with `-pw` in ExtraArgs, or saved
+// in the KiTTY session it loads, is read when the session is connected,
+// the cache only marks that there is one.
 class SuperPuttyAdapter final : public IExternalSessionSource {
 public:
     const char* SourceId()    const noexcept override { return "superputty";   }

@@ -6,10 +6,13 @@ namespace sftp {
 
 // KiTTY session source — https://www.9bis.net/kitty/
 //
-// KiTTY does not use the registry: every session lives as a plain-text
-// `Key\Value\` file under `<install-dir>\Sessions\<url-encoded name>`.
-// The install directory is wherever the user unpacked the ZIP — there
-// is no canonical Program Files layout.
+// KiTTY keeps its sessions in the registry by default
+// (HKCU\Software\9bis.com\KiTTY\Sessions); this source reads its file
+// store, `savemode=dir` in kitty.ini, where every session lives as a
+// plain-text `Key\Value\` file under
+// `<install-dir>\Sessions\<url-encoded name>`, top level only (KiTTY's
+// `-folder` subfolders are not read). The install directory is wherever
+// the user unpacked the ZIP — there is no canonical Program Files layout.
 //
 // Standard channel: probe a handful of common install locations
 //   %APPDATA%\KiTTY\Sessions\
@@ -69,6 +72,23 @@ public:
     // KiTTY sessions live in a directory of per-session files.
     CustomPathPickerKind CustomPathPicker() const noexcept override
     { return CustomPathPickerKind::Folder; }
+
+    // The fields of the session file `name` in `sessionsDir`, for a program
+    // that starts KiTTY with `-load <name>` and a host of its own
+    // (SuperPuTTY). A session without a host or of another protocol
+    // qualifies here: it is a template, and `out->server` is then left for
+    // the caller. A saved password is carried as LoadSettings does. False
+    // when there is no such file.
+    static bool LoadTemplate(const std::string& sessionsDir, const std::string& name,
+                             bool passwordPresenceOnly, pConnectSettings out,
+                             SessionDependency* dependency);
+
+private:
+    // LoadSettings and LoadTemplate: `requireHost` refuses a session
+    // without a host or of a protocol other than SSH.
+    static bool LoadSessionFile(const std::string& dir, const ExternalSessionEntry& entry,
+                                bool requireHost, pConnectSettings out,
+                                SessionDependency* dependency);
 };
 
 }  // namespace sftp

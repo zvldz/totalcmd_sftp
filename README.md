@@ -230,7 +230,7 @@ Sessions from other programs appear in an `[Imports]` folder in the plugin root,
 | FileZilla | `%APPDATA%\FileZilla\sitemanager.xml` | Any `sitemanager.xml` |
 | KiTTY | `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%` under `KiTTY\Sessions\`, or the path behind the `.kitty` file association | The `Sessions\` folder or the install root |
 | OpenSSH | `%USERPROFILE%\.ssh\config` | Any OpenSSH client config file |
-| SuperPuTTY | `Sessions.XML` in the folder `%USERPROFILE%\SuperPuTTY.settings` names, else `Documents\SuperPuTTY\`; the rest of a session from the PuTTY session it loads | A `Sessions.XML` |
+| SuperPuTTY | `Sessions.XML` in the folder `%USERPROFILE%\SuperPuTTY.settings` names, else `Documents\SuperPuTTY\`; the rest of a session from the PuTTY (or KiTTY) session it loads; collections in local files followed | A `Sessions.XML` |
 
 **Behaviour:**
 - `Enter` connects using the settings read from the source; nothing is written to the plugin's own configuration

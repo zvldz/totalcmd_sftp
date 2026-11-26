@@ -58,19 +58,21 @@ public:
         return "PuTTY registry export (*.reg)\0*.reg\0All files (*.*)\0*.*\0";
     }
 
-    // The fields of the registry session `name`, for a program that starts
-    // PuTTY with `-load <name>` and a host of its own (SuperPuTTY). A
-    // session without a host qualifies here: it is a template, and
-    // `out->server` is then left for the caller. False when there is no
-    // such session.
-    static bool LoadTemplate(const std::string& name, pConnectSettings out,
-                             SessionDependency* dependency);
+    // The fields of the registry session `name` under HKCU\`registryRoot`,
+    // for a program that starts PuTTY (or KiTTY, whose registry sessions
+    // have the same keys) with `-load <name>` and a host of its own
+    // (SuperPuTTY). A session without a host qualifies here: it is a
+    // template, and `out->server` is then left for the caller. A jump host
+    // is looked up under the same root. False when there is no such session.
+    static bool LoadTemplate(const char* registryRoot, const std::string& name,
+                             pConnectSettings out, SessionDependency* dependency);
 
 private:
-    // LoadSettings and LoadTemplate: `requireHost` refuses a session
-    // without a host.
-    static bool LoadSessionFields(const ExternalSessionEntry& entry, bool requireHost,
-                                  pConnectSettings out, SessionDependency* dependency);
+    // LoadSettings and LoadTemplate: `registryRoot` is where the standard
+    // channel reads; `requireHost` refuses a session without a host.
+    static bool LoadSessionFields(const ExternalSessionEntry& entry, const char* registryRoot,
+                                  bool requireHost, pConnectSettings out,
+                                  SessionDependency* dependency);
 };
 
 }  // namespace sftp

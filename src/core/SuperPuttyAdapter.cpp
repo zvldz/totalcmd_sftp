@@ -1,5 +1,6 @@
 #include "SuperPuttyAdapter.h"
 #include "ImportIoUtil.h"
+#include "KittyAdapter.h"
 #include "MiniXml.h"
 #include "PuttyAdapter.h"
 #include "SftpClient.h"
@@ -16,6 +17,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -27,7 +29,11 @@ namespace sftp {
 namespace {
 
 constexpr const char* kPuttySessionsRoot   = "Software\\SimonTatham\\PuTTY\\Sessions";
+constexpr const char* kKittySessionsRoot   = "Software\\9bis.com\\KiTTY\\Sessions";
 constexpr const char* kPuttyDefaultSession = "Default Settings";
+constexpr const wchar_t* kSettingsFileName = L"SuperPuTTY.settings";
+// Collections inside collections, as deep as this.
+constexpr int kMaxCollectionDepth = 8;
 
 std::wstring ShellFolder(int csidl)
 {
@@ -37,19 +43,63 @@ std::wstring ShellFolder(int csidl)
     return buf;
 }
 
-// SuperPuTTY keeps its settings in the user's profile folder, or beside its
-// exe for a portable copy (that one is reached as a custom location).
-std::wstring SettingsFilePath()
+bool IsFile(const std::wstring& path)
+{
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+bool IsFolder(const std::wstring& path)
+{
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// The folder part of a path, empty when it has none.
+std::wstring ParentFolder(const std::wstring& path)
+{
+    const size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
+}
+
+// The path with "." and ".." resolved, so that two spellings of one file
+// compare equal; the path as given when it cannot be resolved.
+std::wstring FullPath(const std::wstring& path)
+{
+    const DWORD need = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+    if (!need)
+        return path;
+    std::wstring full(need, L'\0');
+    const DWORD got = GetFullPathNameW(path.c_str(), need, full.data(), nullptr);
+    if (!got || got >= need)
+        return path;
+    full.resize(got);
+    return full;
+}
+
+// SuperPuTTY reads the first SuperPuTTY.settings it finds in the user's
+// profile folder, then beside its exe. The exe of a portable copy is not
+// known here: for a picked sessions file the folder holding it, and the one
+// above, stand in for it. Empty `sessionsPath` is the standard channel.
+std::wstring SettingsFilePath(const std::wstring& sessionsPath)
 {
     const std::wstring profile = ShellFolder(CSIDL_PROFILE);
-    return profile.empty() ? std::wstring() : profile + L"\\SuperPuTTY.settings";
+    const std::wstring inProfile = profile.empty() ? std::wstring() : profile + L"\\" + kSettingsFileName;
+    if (sessionsPath.empty() || IsFile(inProfile))
+        return inProfile;
+    std::wstring folder = ParentFolder(sessionsPath);
+    for (int up = 0; up < 2 && !folder.empty(); ++up, folder = ParentFolder(folder)) {
+        const std::wstring beside = folder + L"\\" + kSettingsFileName;
+        if (IsFile(beside))
+            return beside;
+    }
+    return inProfile;
 }
 
 // The settings file, parsed; an empty node when it is missing or unreadable.
-xml::XmlNode ReadSettings()
+xml::XmlNode ReadSettings(const std::wstring& path)
 {
     xml::XmlNode root;
-    const std::wstring path = SettingsFilePath();
     std::string bytes;
     if (path.empty() || !xml::ReadFileAsBytes(path, bytes))
         return root;
@@ -75,7 +125,8 @@ std::string Setting(const xml::XmlNode& root, const char* name)
 // one SuperPuTTY offers on its first start.
 std::wstring StandardSessionsPath()
 {
-    std::wstring folder = unicode_util::utf8_to_wstring(Setting(ReadSettings(), "SettingsFolder"));
+    std::wstring folder = unicode_util::utf8_to_wstring(
+        Setting(ReadSettings(SettingsFilePath({})), "SettingsFolder"));
     if (folder.empty()) {
         const std::wstring documents = ShellFolder(CSIDL_PERSONAL);
         if (documents.empty())
@@ -87,6 +138,58 @@ std::wstring StandardSessionsPath()
     return folder + L"\\Sessions.XML";
 }
 
+// An entry's sessions file and settings file, by its channel.
+std::wstring SessionsPathOf(const std::string& origin)
+{
+    return origin == "standard" ? StandardSessionsPath() : Utf8PathToWide(origin);
+}
+
+std::wstring SettingsPathOf(const std::string& origin)
+{
+    return SettingsFilePath(origin == "standard" ? std::wstring() : Utf8PathToWide(origin));
+}
+
+// Where the sessions SuperPuTTY loads with -load are kept. That is KiTTY's
+// store when the exe it starts is named "kitty…", as SuperPuTTY tells the
+// two apart, and PuTTY's otherwise. KiTTY keeps its sessions as files in
+// the Sessions folder beside its exe when there is one, under its registry
+// key otherwise.
+struct SessionStore {
+    const char* registryRoot = kPuttySessionsRoot;
+    std::string kittyDir;   // the Sessions folder; empty for a registry store
+};
+
+SessionStore StoreOf(const xml::XmlNode& settings)
+{
+    SessionStore store;
+    const std::wstring exe = unicode_util::utf8_to_wstring(ExpandEnv(Setting(settings, "PuttyExe")));
+    const size_t slash = exe.find_last_of(L"\\/");
+    const std::wstring name = slash == std::wstring::npos ? exe : exe.substr(slash + 1);
+    if (_wcsnicmp(name.c_str(), L"kitty", 5) != 0)
+        return store;
+    store.registryRoot = kKittySessionsRoot;
+    if (slash != std::wstring::npos) {
+        const std::wstring dir = exe.substr(0, slash) + L"\\Sessions";
+        if (IsFolder(dir))
+            store.kittyDir = unicode_util::wstring_to_utf8(dir);
+    }
+    return store;
+}
+
+std::string StoreStamp(const SessionStore& store)
+{
+    return store.kittyDir.empty() ? RegistryChangeStamp(store.registryRoot)
+                                  : FolderChangeStamp(Utf8PathToWide(store.kittyDir));
+}
+
+bool LoadFromStore(const SessionStore& store, const std::string& name, bool passwordPresenceOnly,
+                   pConnectSettings out, SessionDependency* dependency)
+{
+    if (!store.kittyDir.empty())
+        return KittyAdapter::LoadTemplate(store.kittyDir, name, passwordPresenceOnly, out, dependency);
+    return PuttyAdapter::LoadTemplate(store.registryRoot, name, out, dependency);
+}
+
 struct SuperPuttySession {
     std::string id;
     std::string proto;
@@ -95,59 +198,141 @@ struct SuperPuttySession {
     std::string user;
     std::string puttySession;
     std::string extraArgs;
-    std::string collection;
 };
 
 struct ParsedSessions {
-    std::string                    stamp;
+    std::vector<std::wstring>      files;   // the sessions file and every collection read with it
+    std::string                    stamp;   // of `files`, each taken before it was read
     std::vector<SuperPuttySession> sessions;
 };
 
-// One parse per change of the file: a scan reads every session from it.
-std::shared_ptr<const ParsedSessions> LoadSessionsFile(const std::wstring& path)
+// A collection's location as a local path: "file://" dropped, a relative
+// one taken from the folder of the file that names it. Empty for a web
+// address, which SuperPuTTY downloads and the plugin does not.
+std::wstring CollectionPath(const std::string& location, const std::wstring& parentFile)
 {
-    static std::mutex s_mutex;
-    static std::map<std::wstring, std::shared_ptr<const ParsedSessions>> s_parsed;
+    std::string loc = xml::TrimAscii(location);
+    if (_strnicmp(loc.c_str(), "http://", 7) == 0 || _strnicmp(loc.c_str(), "https://", 8) == 0)
+        return {};
+    if (_strnicmp(loc.c_str(), "file://", 7) == 0)
+        loc.erase(0, 7);
+    // file:///C:/x leaves "/C:/x"
+    if (loc.size() > 2 && loc[0] == '/' && loc[2] == ':')
+        loc.erase(0, 1);
+    std::wstring path = unicode_util::utf8_to_wstring(loc);
+    if (path.empty())
+        return {};
+    const bool absolute = (path.size() > 1 && path[1] == L':') || path[0] == L'\\' || path[0] == L'/';
+    if (!absolute)
+        path = ParentFolder(parentFile) + L"\\" + path;
+    return FullPath(path);
+}
 
-    const std::string stamp = FileChangeStamp({ path });
-    {
-        std::lock_guard<std::mutex> lock(s_mutex);
-        const auto it = s_parsed.find(path);
-        if (it != s_parsed.end() && it->second->stamp == stamp)
-            return it->second;
-    }
+// Reads the sessions of `path` into `out`, as SuperPuTTY loads them: an
+// entry with a CollectionLocation is replaced, in its place, by the
+// sessions of the file it names, their ids under its CollectionID. Every
+// file is noted in `into` for the change stamp, a missing one too. A file
+// already on `chain`, the way down to this one, is not read again.
+bool ReadSessionsFile(const std::wstring& path, int depth, std::vector<std::wstring>& chain,
+                      ParsedSessions& into, std::vector<SuperPuttySession>& out)
+{
+    into.stamp += FileChangeStamp({ path });
+    into.files.push_back(path);
 
     std::string bytes;
     if (!xml::ReadFileAsBytes(path, bytes))
-        return nullptr;
+        return false;
     xml::StripUtf8Bom(bytes);
     xml::XmlNode root;
     if (!xml::ParseDocument(bytes, root) || _stricmp(root.name.c_str(), "ArrayOfSessionData") != 0) {
         SFTP_LOG("SUPERPUTTY", "  not a SuperPuTTY sessions file: '%s'",
                  unicode_util::wstring_to_utf8(path).c_str());
-        return nullptr;
+        return false;
     }
 
-    auto parsed = std::make_shared<ParsedSessions>();
-    parsed->stamp = stamp;
     for (const auto& node : root.children) {
         if (_stricmp(node.name.c_str(), "SessionData") != 0)
             continue;
-        SuperPuttySession s;
-        s.id           = xml::Attr(node, "SessionId");
-        s.proto        = xml::Attr(node, "Proto");
-        s.host         = xml::TrimAscii(xml::Attr(node, "Host"));
-        s.port         = std::strtoul(xml::Attr(node, "Port").c_str(), nullptr, 10);
-        s.user         = xml::Attr(node, "Username");
-        s.puttySession = xml::Attr(node, "PuttySession");
-        s.extraArgs    = xml::Attr(node, "ExtraArgs");
-        s.collection   = xml::Attr(node, "CollectionLocation");
-        parsed->sessions.push_back(std::move(s));
+        const std::string collection = xml::Attr(node, "CollectionLocation");
+        if (collection.empty()) {
+            SuperPuttySession s;
+            s.id           = xml::Attr(node, "SessionId");
+            s.proto        = xml::Attr(node, "Proto");
+            s.host         = xml::TrimAscii(xml::Attr(node, "Host"));
+            s.port         = std::strtoul(xml::Attr(node, "Port").c_str(), nullptr, 10);
+            s.user         = xml::Attr(node, "Username");
+            s.puttySession = xml::Attr(node, "PuttySession");
+            s.extraArgs    = xml::Attr(node, "ExtraArgs");
+            out.push_back(std::move(s));
+            continue;
+        }
+
+        const std::wstring child = CollectionPath(collection, path);
+        bool onChain = false;
+        for (const auto& p : chain)
+            onChain = onChain || _wcsicmp(p.c_str(), child.c_str()) == 0;
+        if (child.empty() || onChain || depth >= kMaxCollectionDepth) {
+            SFTP_LOG("SUPERPUTTY", "  collection '%s' not followed", collection.c_str());
+            continue;
+        }
+        std::vector<SuperPuttySession> nested;
+        chain.push_back(child);
+        if (!ReadSessionsFile(child, depth + 1, chain, into, nested))
+            SFTP_LOG("SUPERPUTTY", "  collection '%s' not read", collection.c_str());
+        chain.pop_back();
+
+        std::string prefix = xml::Attr(node, "CollectionID");
+        while (!prefix.empty() && prefix.front() == '/') prefix.erase(0, 1);
+        while (!prefix.empty() && prefix.back() == '/')  prefix.pop_back();
+        for (auto& s : nested) {
+            if (!prefix.empty()) {
+                size_t lead = 0;
+                while (lead < s.id.size() && s.id[lead] == '/') ++lead;
+                s.id = prefix + "/" + s.id.substr(lead);
+            }
+            out.push_back(std::move(s));
+        }
     }
+    return true;
+}
+
+// One parse per change of the file or a collection it reads: a scan reads
+// every session from it.
+std::shared_ptr<const ParsedSessions> LoadSessionsFile(const std::wstring& path)
+{
+    static std::mutex s_mutex;
+    static std::map<std::wstring, std::shared_ptr<const ParsedSessions>> s_parsed;
+
+    std::shared_ptr<const ParsedSessions> cached;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        const auto it = s_parsed.find(path);
+        if (it != s_parsed.end())
+            cached = it->second;
+    }
+    if (cached && FileChangeStamp(cached->files) == cached->stamp)
+        return cached;
+
+    auto parsed = std::make_shared<ParsedSessions>();
+    std::vector<std::wstring> chain{ FullPath(path) };
+    if (!ReadSessionsFile(path, 0, chain, *parsed, parsed->sessions))
+        return nullptr;
 
     std::lock_guard<std::mutex> lock(s_mutex);
     s_parsed[path] = parsed;
     return parsed;
+}
+
+// The settings file, the sessions file with its collections, and the store
+// of the sessions they load.
+std::string SourceStamp(const std::string& origin)
+{
+    const std::wstring settingsPath = SettingsPathOf(origin);
+    const std::wstring sessionsPath = SessionsPathOf(origin);
+    const auto parsed = sessionsPath.empty() ? nullptr : LoadSessionsFile(sessionsPath);
+    return FileChangeStamp({ settingsPath }) +
+           (parsed ? parsed->stamp : FileChangeStamp({ sessionsPath })) +
+           StoreStamp(StoreOf(ReadSettings(settingsPath)));
 }
 
 // A session id is the path shown under [SuperPuTTY]: folders separated by
@@ -178,9 +363,8 @@ EnumerationResult Enumerate(const std::wstring& path, const std::string& sourceO
         return r;
     }
     for (const auto& s : parsed->sessions) {
-        // RDP, VNC, Telnet, a local shell and the rest are not SSH; a
-        // collection is a link to sessions elsewhere.
-        if (_stricmp(s.proto.c_str(), "SSH") != 0 || s.host.empty() || !s.collection.empty())
+        // RDP, VNC, Telnet, a local shell and the rest are not SSH.
+        if (_stricmp(s.proto.c_str(), "SSH") != 0 || s.host.empty())
             continue;
         if (!UsableSessionId(s.id)) {
             SFTP_LOG("SUPERPUTTY", "  session id '%s' skipped", s.id.c_str());
@@ -275,14 +459,12 @@ bool SuperPuttyAdapter::DetectStandard() const noexcept
 
 std::string SuperPuttyAdapter::ChangeStamp() const
 {
-    return FileChangeStamp({ SettingsFilePath(), StandardSessionsPath() }) +
-           RegistryChangeStamp(kPuttySessionsRoot);
+    return SourceStamp("standard");
 }
 
 std::string SuperPuttyAdapter::CustomPathStamp(const std::string& path) const
 {
-    return FileChangeStamp({ SettingsFilePath(), Utf8PathToWide(path) }) +
-           RegistryChangeStamp(kPuttySessionsRoot);
+    return SourceStamp(path);
 }
 
 EnumerationResult SuperPuttyAdapter::EnumerateStandard()
@@ -301,9 +483,7 @@ bool SuperPuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
 {
     if (!out) return false;
 
-    const std::wstring path = entry.sourceOrigin == "standard"
-        ? StandardSessionsPath()
-        : Utf8PathToWide(entry.sourceOrigin);
+    const std::wstring path = SessionsPathOf(entry.sourceOrigin);
     const auto parsed = path.empty() ? nullptr : LoadSessionsFile(path);
     if (!parsed) return false;
     const SuperPuttySession* s = nullptr;
@@ -315,12 +495,15 @@ bool SuperPuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
     }
     if (!s || s->host.empty()) return false;
 
-    // The PuTTY session gives everything SuperPuTTY does not: key, agent,
-    // codepage, and the route — a proxy refuses, a jump host comes along.
-    // PuTTY loads its "Default Settings" for a name it does not have.
+    // The PuTTY (or KiTTY) session gives everything SuperPuTTY does not:
+    // key, agent, codepage, and the route — a proxy refuses, a jump host
+    // comes along. PuTTY loads its "Default Settings" for a name it does
+    // not have.
+    const xml::XmlNode settings = ReadSettings(SettingsPathOf(entry.sourceOrigin));
+    const SessionStore store = StoreOf(settings);
     const std::string template_ = s->puttySession.empty() ? kPuttyDefaultSession : s->puttySession;
-    if (!PuttyAdapter::LoadTemplate(template_, out, dependency) &&
-        !PuttyAdapter::LoadTemplate(kPuttyDefaultSession, out, dependency))
+    if (!LoadFromStore(store, template_, entry.passwordPresenceOnly, out, dependency) &&
+        !LoadFromStore(store, kPuttyDefaultSession, entry.passwordPresenceOnly, out, dependency))
         out->useagent = true;   // PuTTY's own default
 
     SuperPuttyArgs args;
@@ -328,7 +511,7 @@ bool SuperPuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
     args.user = s->user;
     ScopedWipe wipePassword(args.password);
     const bool routeOk =
-        ParseSuperPuttyArgs(Setting(ReadSettings(), "PuttyDefaultParameters"), args) &&
+        ParseSuperPuttyArgs(Setting(settings, "PuttyDefaultParameters"), args) &&
         ParseSuperPuttyArgs(s->extraArgs, args);
     if (!routeOk && dependency) {
         dependency->kind   = SessionDependency::Kind::Tunnel;
@@ -357,8 +540,9 @@ bool SuperPuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
         }
     }
 
-    SFTP_LOG("SUPERPUTTY", "LoadSettings '%s' server='%s' user='%s' putty='%s' key='%s' jump='%s'%s",
+    SFTP_LOG("SUPERPUTTY", "LoadSettings '%s' server='%s' user='%s' putty='%s' store='%s' key='%s' jump='%s'%s",
              entry.displayName.c_str(), out->server.c_str(), out->user.c_str(), template_.c_str(),
+             store.kittyDir.empty() ? store.registryRoot : store.kittyDir.c_str(),
              out->privkeyfile.c_str(), out->jump_host.c_str(),
              routeOk ? "" : " refused-arg");
     return true;

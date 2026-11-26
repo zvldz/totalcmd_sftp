@@ -441,9 +441,10 @@ int wmain(int argc, wchar_t** argv)
     std::wstring iniUsed = iniDir;
     // The imports mode: an ini of its own naming a portable WinSCP.ini, which
     // holds one session on the bench in a folder, and a SuperPuTTY
-    // Sessions.XML with one session there and one through a jump host. The
-    // SuperPuTTY sessions load a PuTTY session that does not exist, so the
-    // key comes from their arguments.
+    // Sessions.XML with one session there, one through a jump host and a
+    // collection naming a second file with one more there. The SuperPuTTY
+    // sessions load a PuTTY session that does not exist, so the key comes
+    // from their arguments.
     if (mode == L"imports") {
         iniUsed = NewTempDir(L"imports");
         iniUsed.pop_back();
@@ -461,6 +462,13 @@ int wmain(int argc, wchar_t** argv)
                        "  <SessionData SessionId=\"it/jumped\" Host=\"127.0.0.1\" Port=\"2222\" Proto=\"SSH\" "
                        "PuttySession=\"sftpplug-it-no-such-session\" Username=\"tester\" "
                        "ExtraArgs=\"-J tester@127.0.0.1:2222\" />\r\n"
+                       "  <SessionData SessionId=\"team\" CollectionID=\"it2\" CollectionLocation=\"team.xml\" />\r\n"
+                       "</ArrayOfSessionData>\r\n");
+        WriteFileBytes(iniUsed + L"\\team.xml",
+                       "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<ArrayOfSessionData>\r\n"
+                       "  <SessionData SessionId=\"bench\" Host=\"127.0.0.1\" Port=\"2222\" Proto=\"SSH\" "
+                       "PuttySession=\"sftpplug-it-no-such-session\" Username=\"tester\" "
+                       "ExtraArgs=\"-noagent -i &quot;" + key + "&quot;\" />\r\n"
                        "</ArrayOfSessionData>\r\n");
         WriteFileBytes(iniUsed + L"\\sftpplug.ini",
                        "[Configuration]\r\nDebugLog=1\r\n[Imports]\r\nwinscp.custom_paths=" + winscpIni +
@@ -635,6 +643,13 @@ int wmain(int argc, wchar_t** argv)
         ListDir(superputty + L"\\it\\jumped" + remoteBase, ok);
         Check(!ok && g_lastMessage.find(L"was not") != std::wstring::npos,
               "a SuperPuTTY session with -J is refused, not connected directly");
+        const auto spCollection = ListDir(superputty + L"\\it2", ok);
+        Check(ok && spCollection.count(L"bench"),
+              "a SuperPuTTY collection lists the sessions of its file under its id");
+        ListDir(superputty + L"\\it2\\bench" + remoteBase, ok);
+        Check(ok, "and one of them connects");
+        Check(g_plugin.Disconnect(Narrow(superputty + L"\\it2\\bench").c_str()) != FALSE,
+              "and disconnects by its path");
 
         bool logClean = true;
         {

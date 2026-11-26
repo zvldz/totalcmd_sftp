@@ -84,7 +84,7 @@
   <tr>
     <td><b>SuperPuTTY</b></td>
     <td><code>Sessions.XML</code> in the settings folder named in <code>%USERPROFILE%\SuperPuTTY.settings</code>, otherwise <code>Documents\SuperPuTTY\</code></td>
-    <td>A <code>Sessions.XML</code> (a portable copy keeps it beside its <code>SuperPuTTY.settings</code>)</td>
+    <td>A <code>Sessions.XML</code>. Its settings are read from <code>%USERPROFILE%\SuperPuTTY.settings</code> when there is one, as SuperPuTTY does; otherwise from a <code>SuperPuTTY.settings</code> beside the picked file or one folder up (a portable copy)</td>
   </tr>
 </table>
 
@@ -93,7 +93,11 @@
 </div>
 
 <div class="note">
-  <b>SuperPuTTY.</b> SuperPuTTY starts PuTTY with a saved PuTTY session (<i>PuTTY Session Profile</i>) and its own host, port and user name on top. The plugin does the same: host, port and user come from SuperPuTTY, the key, agent, encoding, proxy and jump host from that PuTTY session, or from PuTTY's <i>Default Settings</i> when it does not exist. SuperPuTTY's <i>Extra PuTTY Arguments</i> and its default PuTTY parameters are read as well: <code>-i</code>, <code>-P</code>, <code>-l</code>, <code>-pw</code>, <code>-agent</code> and <code>-noagent</code> are taken over; <code>-J</code>, <code>-proxycmd</code>, <code>-nc</code>, <code>-load</code> or another protocol refuse the session. Session links to other files (<i>collections</i>) are not followed.
+  <b>SuperPuTTY.</b> SuperPuTTY starts PuTTY with a saved PuTTY session (<i>PuTTY Session Profile</i>) and its own host, port and user name on top. The plugin does the same: host, port and user come from SuperPuTTY, the key, agent, encoding, proxy and jump host from that PuTTY session, or from PuTTY's <i>Default Settings</i> when it does not exist. SuperPuTTY's <i>Extra PuTTY Arguments</i> and its default PuTTY parameters are read as well: <code>-i</code>, <code>-P</code>, <code>-l</code>, <code>-pw</code>, <code>-agent</code> and <code>-noagent</code> are taken over; <code>-J</code>, <code>-proxycmd</code>, <code>-nc</code>, <code>-load</code> or another protocol refuse the session. When SuperPuTTY is set to start KiTTY (its PuTTY path names a <code>kitty…</code> exe), the session profile is read from KiTTY instead: the <code>Sessions</code> folder beside that exe, or KiTTY's registry key when there is no such folder.
+</div>
+
+<div class="note">
+  <b>SuperPuTTY collections.</b> A row with a <i>Collection Location</i> stands for the sessions of another session file, shown under the row's <i>Collection ID</i>, collections inside it too. A local path or a <code>file://</code> address is followed — a relative one from the folder of the file that names it; a web address is not, since the plugin does not download session lists. A change to any of these files refreshes the folder.
 </div>
 
 <div class="note">
@@ -144,7 +148,7 @@
   <li><b>FileZilla</b> — imported when the site uses <i>Save password</i>. Sites protected by a FileZilla master password are skipped and you are prompted instead.</li>
   <li><b>KiTTY</b> — imported. Ticking <i>Save password</i> in KiTTY is an explicit action, so the value is carried over.</li>
   <li><b>OpenSSH</b> — nothing to import; the config holds no passwords.</li>
-  <li><b>SuperPuTTY</b> — its session file holds no password; one written as <code>-pw</code> in the session's extra PuTTY arguments is imported.</li>
+  <li><b>SuperPuTTY</b> — its session file holds no password; one written as <code>-pw</code> in the session's extra PuTTY arguments is imported, and so is one saved in the KiTTY session it loads.</li>
 </ul>
 
 <p>An imported password is not stored by the plugin. It is read from the source program's file at the moment you connect, for that one session only, and kept in memory for the connection. The plugin's scan cache only notes that the source has a password. When you copy the session into your own list with <code>F5</code>, the password is saved in Total Commander's password manager, behind the master password: Total Commander asks for the master password, or offers to create one when there is none. <code>sftpplug.ini</code> then holds only <code>password=!</code>, the mark that sends the plugin to the password manager. When the password manager is not available or does not take the password, it does not come along: it is asked for on every connection until you save it in the session's properties (<code>Alt+Enter</code>).</p>

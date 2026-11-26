@@ -236,11 +236,12 @@ std::vector<std::string> SubKeyNames(const std::string& utf8Name)
     return out;
 }
 
-// The session's registry key, opened under whichever candidate name exists.
-HKEY OpenSessionKey(const std::string& utf8Name)
+// The session's registry key under `root`, opened under whichever candidate
+// name exists.
+HKEY OpenSessionKey(const char* root, const std::string& utf8Name)
 {
     for (const auto& name : SubKeyNames(utf8Name)) {
-        const std::string subKey = std::string(kPuttySessionsRoot) + "\\" + name;
+        const std::string subKey = std::string(root) + "\\" + name;
         HKEY key = nullptr;
         if (RegOpenKeyExA(HKEY_CURRENT_USER, subKey.c_str(), 0, KEY_READ, &key) == ERROR_SUCCESS)
             return key;
@@ -290,12 +291,13 @@ std::shared_ptr<const RegFileParsed> LoadParsedRegFile(const std::string& path)
     return parsed;
 }
 
-bool ReadJumpSession(const std::string& sourceOrigin,
+bool ReadJumpSession(const char* root,
+                     const std::string& sourceOrigin,
                      const std::string& name,
                      JumpSessionFields& f)
 {
     if (sourceOrigin == "standard") {
-        HKEY key = OpenSessionKey(name);
+        HKEY key = OpenSessionKey(root, name);
         if (!key)
             return false;
         ReadRegString(key, "HostName", f.host);
@@ -429,20 +431,21 @@ bool PuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
                                  pConnectSettings out,
                                  SessionDependency* dependency)
 {
-    return LoadSessionFields(entry, true, out, dependency);
+    return LoadSessionFields(entry, kPuttySessionsRoot, true, out, dependency);
 }
 
-bool PuttyAdapter::LoadTemplate(const std::string& name, pConnectSettings out,
-                                SessionDependency* dependency)
+bool PuttyAdapter::LoadTemplate(const char* registryRoot, const std::string& name,
+                                pConnectSettings out, SessionDependency* dependency)
 {
     ExternalSessionEntry entry;
     entry.displayName  = name;
     entry.sourceOrigin = "standard";
-    return LoadSessionFields(entry, false, out, dependency);
+    return LoadSessionFields(entry, registryRoot, false, out, dependency);
 }
 
-bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, bool requireHost,
-                                     pConnectSettings out, SessionDependency* dependency)
+bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, const char* registryRoot,
+                                     bool requireHost, pConnectSettings out,
+                                     SessionDependency* dependency)
 {
     if (!out) return false;
 
@@ -454,9 +457,9 @@ bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, bool req
                 hasProxyPort = false;
 
     if (entry.sourceOrigin == "standard") {
-        // Standard channel: fields live under
-        // HKCU\Software\SimonTatham\PuTTY\Sessions\<encoded name>.
-        HKEY key = OpenSessionKey(entry.displayName);
+        // Standard channel: fields live under HKCU\<registryRoot>\<encoded
+        // name>, Software\SimonTatham\PuTTY\Sessions for PuTTY itself.
+        HKEY key = OpenSessionKey(registryRoot, entry.displayName);
         if (!key) return false;
 
         ReadRegString(key, "HostName", host);
@@ -549,7 +552,7 @@ bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, bool req
     bool viaJump = false;
     if (hasProxyMethod && proxyMethod == kProxySshForward && !proxyHost.empty()) {
         JumpSessionFields saved;
-        if (ReadJumpSession(entry.sourceOrigin, proxyHost, saved)) {
+        if (ReadJumpSession(registryRoot, entry.sourceOrigin, proxyHost, saved)) {
             if (saved.proxyMethod == 0) {
                 out->jump_host = saved.host;
                 if (saved.port > 0 && saved.port <= 0xFFFF)
