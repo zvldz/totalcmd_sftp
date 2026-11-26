@@ -3,6 +3,7 @@
 
 #include <windows.h>
 #include <array>
+#include <cstdio>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -103,4 +104,81 @@ TEST_CASE("ini: one stray byte does not turn the rest of a UTF-8 file into ANSI"
     ini.WriteBytes("[\xD1\x81\xD0\xB5\xD1\x80\xD0\xB2\xD0\xB5\xD1\x80]\r\nuser=tester\r\n"
                    "[other]\r\nnote=caf\xE9\r\n");
     CHECK(Get(L"\x0441\x0435\x0440\x0432\x0435\x0440", L"user", ini.path) == L"tester");
+}
+
+namespace {
+
+std::string Narrow(const std::wstring& path)
+{
+    std::array<char, MAX_PATH * 2> buf{};
+    WideCharToMultiByte(CP_ACP, 0, path.c_str(), -1, buf.data(), static_cast<int>(buf.size()), nullptr, nullptr);
+    return buf.data();
+}
+
+FILETIME WriteTime(const std::wstring& path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a);
+    return a.ftLastWriteTime;
+}
+
+} // namespace
+
+TEST_CASE("ini: writes in a batch are read at once and saved when it ends")
+{
+    TempIni ini(L"batch");
+    const std::string path = Narrow(ini.path);
+    {
+        IniWriteBatch batch(path.c_str());
+        CHECK(IniWriteString("s", "server", "host:22", path.c_str()));
+        CHECK(IniWriteString("s", "user", "tester", path.c_str()));
+        CHECK(Get(L"s", L"server", ini.path) == L"host:22");
+        CHECK(GetFileAttributesW(ini.path.c_str()) == INVALID_FILE_ATTRIBUTES);
+    }
+    CHECK(GetFileAttributesW(ini.path.c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(Get(L"s", L"user", ini.path) == L"tester");
+}
+
+TEST_CASE("ini: a batch that leaves the file as it was does not save it")
+{
+    TempIni ini(L"batch-same");
+    const std::string path = Narrow(ini.path);
+    CHECK(IniWriteString("s", "server", "host:22", path.c_str()));
+    CHECK(IniWriteString("s", "user", "tester", path.c_str()));
+    const FILETIME before = WriteTime(ini.path);
+    Sleep(20);
+    {
+        IniWriteBatch batch(path.c_str());
+        IniWriteString("s", nullptr, nullptr, path.c_str());
+        IniWriteString("s", "server", "host:22", path.c_str());
+        IniWriteString("s", "user", "tester", path.c_str());
+    }
+    const FILETIME after = WriteTime(ini.path);
+    CHECK(CompareFileTime(&before, &after) == 0);
+    CHECK(Get(L"s", L"user", ini.path) == L"tester");
+}
+
+TEST_CASE("ini: a batch of writes is faster than the same writes one by one")
+{
+    TempIni single(L"batch-single");
+    TempIni batched(L"batch-many");
+    const std::string singlePath = Narrow(single.path);
+    const std::string batchedPath = Narrow(batched.path);
+    auto writeAll = [](const std::string& path) {
+        for (int i = 0; i < 200; ++i) {
+            const std::string section = "session-" + std::to_string(i);
+            IniWriteString(section.c_str(), "server", "host:22", path.c_str());
+        }
+    };
+    const ULONGLONG t0 = GetTickCount64();
+    writeAll(singlePath);
+    const ULONGLONG t1 = GetTickCount64();
+    {
+        IniWriteBatch batch(batchedPath.c_str());
+        writeAll(batchedPath);
+    }
+    const ULONGLONG t2 = GetTickCount64();
+    std::printf("  200 writes: %llu ms one by one, %llu ms in a batch\n", t1 - t0, t2 - t1);
+    CHECK(t2 - t1 < t1 - t0);
+    CHECK(IniSectionNameList(batched.path.c_str()).size() == 200);
 }

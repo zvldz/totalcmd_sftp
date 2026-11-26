@@ -53,6 +53,24 @@ UINT IniGetInt(LPCWSTR section, LPCWSTR key, INT defaultValue, LPCWSTR path);
 BOOL IniWriteString(LPCSTR section, LPCSTR key, LPCSTR value, LPCSTR path);
 BOOL IniWriteString(LPCWSTR section, LPCWSTR key, LPCWSTR value, LPCWSTR path);
 
+// Many writes to one file, saved once. While the object lives, the writes
+// this thread makes to `path` change the parsed file in memory only, and
+// reads see them at once; the file is saved when the object ends, and not
+// at all when the writes left its lines as they were. The file's lock is
+// held for the whole time, so other writers of it, in this process or
+// another, wait until then. One batch per thread: a second one made while
+// the first lives does nothing.
+class IniWriteBatch {
+public:
+    explicit IniWriteBatch(LPCSTR path);
+    ~IniWriteBatch();
+    IniWriteBatch(const IniWriteBatch&)            = delete;
+    IniWriteBatch& operator=(const IniWriteBatch&) = delete;
+
+private:
+    bool m_active = false;
+};
+
 DWORD IniGetSectionNames(LPSTR out, DWORD outSize, LPCSTR path);
 DWORD IniGetSectionNames(LPWSTR out, DWORD outSize, LPCWSTR path);
 

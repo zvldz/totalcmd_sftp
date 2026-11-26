@@ -335,6 +335,12 @@ side works; full operation of the extra build there is not guaranteed.
 
 ### Fixes
 
+- **An import source opens without a stall after its program changed its
+  files.** Opening `[Imports]\<source>` the first time after Total
+  Commander starts, or after SecureCRT, FileZilla and the others rewrote
+  their session files (SecureCRT does on every connect), took seconds:
+  the session list was saved to disk again for every single value. It is
+  now saved once per scan, and not at all when nothing in it changed.
 - **F7 says why no folder was made.** On a server, F7 with the name of a
   folder that is already there, or in a folder the server does not let
   you write to, did nothing at all: Total Commander shows no message of

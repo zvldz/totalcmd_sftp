@@ -426,6 +426,17 @@ private:
     bool   m_owned  = false;
 };
 
+// The batch this thread has open (IniWriteBatch): the file it is for, the
+// file's lock held for the whole batch, and the lines as they were when it
+// began, to tell at its end whether there is anything to save.
+struct OpenBatch {
+    std::wstring             key;    // DocKey of `full`
+    std::wstring             full;
+    std::optional<PathLock>  lock;
+    std::vector<std::string> linesAtStart;
+};
+thread_local std::optional<OpenBatch> t_batch;
+
 // ---------------------------------------------------------------------------
 // Document queries and edits (UTF-8)
 // ---------------------------------------------------------------------------
@@ -663,9 +674,15 @@ BOOL WriteStringT(const Ch* section, const Ch* key, const Ch* value, const Ch* p
     if (!section || !path)
         return FALSE;
     const std::wstring full = FullPath(PathOf(path));
-    PathLock fileLock(DocKey(full));
-    if (!fileLock.Owned())
-        return FALSE;
+    // Inside this thread's batch for the file its lock is already held and
+    // the change is saved when the batch ends.
+    const bool batched = t_batch && t_batch->key == DocKey(full);
+    std::optional<PathLock> fileLock;
+    if (!batched) {
+        fileLock.emplace(DocKey(full));
+        if (!fileLock->Owned())
+            return FALSE;
+    }
     std::lock_guard<std::mutex> lock(g_mutex);
     // Re-read under the lock: another process may have written meanwhile.
     IniDoc& doc = GetDoc(full);
@@ -691,12 +708,49 @@ BOOL WriteStringT(const Ch* section, const Ch* key, const Ch* value, const Ch* p
             v = "\"" + v + "\"";
         changed = SetValue(doc, sec, k, v);
     }
-    if (!changed)
+    if (!changed || batched)
         return TRUE;
     return Save(full, doc) ? TRUE : FALSE;
 }
 
 }  // namespace
+
+IniWriteBatch::IniWriteBatch(LPCSTR path)
+{
+    try {
+        if (!path || t_batch)
+            return;
+        const std::wstring full = FullPath(PathOf(path));
+        t_batch.emplace();
+        t_batch->key  = DocKey(full);
+        t_batch->full = full;
+        t_batch->lock.emplace(t_batch->key);
+        // Without the lock each write goes alone and takes it itself.
+        if (!t_batch->lock->Owned()) {
+            t_batch.reset();
+            return;
+        }
+        std::lock_guard<std::mutex> lock(g_mutex);
+        t_batch->linesAtStart = GetDoc(full).lines;
+        m_active = true;
+    } catch (...) {
+        t_batch.reset();
+    }
+}
+
+IniWriteBatch::~IniWriteBatch()
+{
+    if (!m_active)
+        return;
+    try {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        IniDoc& doc = GetDoc(t_batch->full);
+        if (doc.lines != t_batch->linesAtStart)
+            Save(t_batch->full, doc);
+    } catch (...) {
+    }
+    t_batch.reset();
+}
 
 // ---------------------------------------------------------------------------
 // Public entry points. Allocation failures end up as the profile API's

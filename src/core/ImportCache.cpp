@@ -397,6 +397,9 @@ void ImportCache::ReplaceChannel(const std::string& sourceId,
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_cachePath.empty()) return;
+    // Every row of the channel is rewritten: the file is saved once, and
+    // not at all when the rewrite left it as it was.
+    IniWriteBatch batch(m_cachePath.c_str());
 
     // What connecting wrote into a row — an accepted host key, a probe's
     // answer — is not in the source and would be lost with the row. Keep it
@@ -484,6 +487,7 @@ void ImportCache::PruneChannel(const std::string& sourceId,
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_cachePath.empty()) return;
+    IniWriteBatch batch(m_cachePath.c_str());
     EraseChannelLocked(sourceId, channel);
 }
 
