@@ -178,6 +178,7 @@
     <ClCompile Include="..\src\core\PuttyAdapter.cpp" />
     <ClCompile Include="..\src\core\WinScpAdapter.cpp" />
     <ClCompile Include="..\src\core\FileZillaAdapter.cpp" />
+    <ClCompile Include="..\src\core\MiniXml.cpp" />
     <ClCompile Include="..\src\core\OpenSshAdapter.cpp" />
     <ClCompile Include="..\src\core\KittyAdapter.cpp" />
     <ClCompile Include="..\src\core\ImportSourceRegistry.cpp" />
@@ -232,6 +233,7 @@
     <ClInclude Include="..\src\include\PuttyAdapter.h" />
     <ClInclude Include="..\src\include\WinScpAdapter.h" />
     <ClInclude Include="..\src\include\FileZillaAdapter.h" />
+    <ClInclude Include="..\src\include\MiniXml.h" />
     <ClInclude Include="..\src\include\OpenSshAdapter.h" />
     <ClInclude Include="..\src\include\KittyAdapter.h" />
     <ClInclude Include="..\src\include\ImportSourceRegistry.h" />

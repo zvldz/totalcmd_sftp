@@ -49,6 +49,7 @@ $UnitSources = @(
     'src\core\VanDykeIniParser.cpp',
     'src\core\OpenSshAdapter.cpp',
     'src\core\FileZillaAdapter.cpp',
+    'src\core\MiniXml.cpp',
     'src\core\KittyAdapter.cpp',
     'src\core\PuttyAdapter.cpp',
     'src\core\ServerRegistry.cpp'
