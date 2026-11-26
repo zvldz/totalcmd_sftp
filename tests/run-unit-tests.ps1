@@ -50,6 +50,7 @@ $UnitSources = @(
     'src\core\OpenSshAdapter.cpp',
     'src\core\FileZillaAdapter.cpp',
     'src\core\MiniXml.cpp',
+    'src\core\SuperPuttyAdapter.cpp',
     'src\core\KittyAdapter.cpp',
     'src\core\PuttyAdapter.cpp',
     'src\core\ServerRegistry.cpp'

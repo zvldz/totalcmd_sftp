@@ -283,6 +283,16 @@ side works; full operation of the extra build there is not guaranteed.
 
 ### Features
 
+- **SuperPuTTY sessions in `[Imports]`.** A seventh source,
+  `[Imports]\[SuperPuTTY]`: the sessions from its `Sessions.XML`, found
+  through `SuperPuTTY.settings` (a portable copy is added as a custom
+  location). As SuperPuTTY does, the host, port and user name come from
+  the SuperPuTTY session and the rest from the PuTTY session it loads: key,
+  agent, encoding, and a jump host, which comes along, or a proxy, which
+  refuses until the session is copied with F5. The extra PuTTY arguments
+  are read too: a key, port, user or password given there is used; a
+  `-J`, `-proxycmd` or `-nc` refuses the session instead of connecting
+  straight to the host.
 - **The plugin's own folders are translated.** `[Imports]`,
   `[Active Sessions]`, `[Proxies]`, `[Refresh]`, `[Add custom location...]`,
   `[Manage custom locations]`, `[Disconnect All]` and the "not currently

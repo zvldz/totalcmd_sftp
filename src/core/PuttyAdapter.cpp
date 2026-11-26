@@ -429,6 +429,21 @@ bool PuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
                                  pConnectSettings out,
                                  SessionDependency* dependency)
 {
+    return LoadSessionFields(entry, true, out, dependency);
+}
+
+bool PuttyAdapter::LoadTemplate(const std::string& name, pConnectSettings out,
+                                SessionDependency* dependency)
+{
+    ExternalSessionEntry entry;
+    entry.displayName  = name;
+    entry.sourceOrigin = "standard";
+    return LoadSessionFields(entry, false, out, dependency);
+}
+
+bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, bool requireHost,
+                                     pConnectSettings out, SessionDependency* dependency)
+{
     if (!out) return false;
 
     // Field values, populated from whichever channel this entry came
@@ -444,7 +459,8 @@ bool PuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
         HKEY key = OpenSessionKey(entry.displayName);
         if (!key) return false;
 
-        if (!ReadRegString(key, "HostName", host) || host.empty()) {
+        ReadRegString(key, "HostName", host);
+        if (requireHost && host.empty()) {
             RegCloseKey(key);
             return false;
         }
@@ -499,7 +515,7 @@ bool PuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
 
         pickString("HostName", host);
         host = PuttyUrlDecode(host);
-        if (host.empty()) return false;
+        if (requireHost && host.empty()) return false;
 
         pickDword("PortNumber", port, hasPort);
 

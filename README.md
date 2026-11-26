@@ -230,6 +230,7 @@ Sessions from other programs appear in an `[Imports]` folder in the plugin root,
 | FileZilla | `%APPDATA%\FileZilla\sitemanager.xml` | Any `sitemanager.xml` |
 | KiTTY | `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%` under `KiTTY\Sessions\`, or the path behind the `.kitty` file association | The `Sessions\` folder or the install root |
 | OpenSSH | `%USERPROFILE%\.ssh\config` | Any OpenSSH client config file |
+| SuperPuTTY | `Sessions.XML` in the folder `%USERPROFILE%\SuperPuTTY.settings` names, else `Documents\SuperPuTTY\`; the rest of a session from the PuTTY session it loads | A `Sessions.XML` |
 
 **Behaviour:**
 - `Enter` connects using the settings read from the source; nothing is written to the plugin's own configuration
@@ -237,7 +238,7 @@ Sessions from other programs appear in an `[Imports]` folder in the plugin root,
 - `[Refresh]` re-reads one source; `[Add custom location...]` and `[Manage custom locations]` handle portable installs
 - Only sessions the plugin can serve are listed — non-SSH protocols, WinSCP workspaces and `Default Settings` templates are filtered out
 - Folder hierarchies from the source are preserved as nested panel folders
-- Passwords: imported for KiTTY and for FileZilla sites using base64 storage; PuTTY keeps none on disk; WinSCP and SecureCRT are left for the interactive prompt. An imported password is read from the source at connect time and kept in memory only — the import cache stores just a "has password" mark; `F5` into the own list puts it into TC's password manager
+- Passwords: imported for KiTTY, for FileZilla sites using base64 storage and for a SuperPuTTY `-pw` argument; PuTTY keeps none on disk; WinSCP and SecureCRT are left for the interactive prompt. An imported password is read from the source at connect time and kept in memory only — the import cache stores just a "has password" mark; `F5` into the own list puts it into TC's password manager
 - SSH agent comes from `TryAgent` (PuTTY, KiTTY, WinSCP; on unless turned off there), not from `AgentFwd`
 - Key files carry over with environment variables resolved; `.ppk` v2/v3/ed25519 are converted natively
 - An HTTP/SOCKS proxy comes along on `F5`; a jump host or tunnel becomes the session's jump host. A session whose proxy or jump route the plugin cannot reproduce (a proxy command, a chained jump, an OpenSSH `ProxyJump`/`ProxyCommand` inside a `Match` block it cannot evaluate) is refused rather than connected directly. OpenSSH `Match all` / `Match host` blocks apply like `Host`

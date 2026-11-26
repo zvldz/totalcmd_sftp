@@ -4,6 +4,7 @@
 #include "OpenSshAdapter.h"
 #include "PuttyAdapter.h"
 #include "SecureCrtAdapter.h"
+#include "SuperPuttyAdapter.h"
 #include "WinScpAdapter.h"
 
 #include <cassert>
@@ -64,6 +65,7 @@ ImportSourceRegistry::ImportSourceRegistry()
     RegisterAdapter(m_adapters, std::make_unique<FileZillaAdapter>());
     RegisterAdapter(m_adapters, std::make_unique<KittyAdapter>());
     RegisterAdapter(m_adapters, std::make_unique<OpenSshAdapter>());
+    RegisterAdapter(m_adapters, std::make_unique<SuperPuttyAdapter>());
 }
 
 IExternalSessionSource* ImportSourceRegistry::Find(const char* sourceId) const noexcept

@@ -1,6 +1,6 @@
 <!doctype html>
 <html>
-<head><meta charset="utf-8"><title>Import from PuTTY / WinSCP / FileZilla / KiTTY / SecureCRT / OpenSSH</title><link rel="stylesheet" href="assets/style.css"></head>
+<head><meta charset="utf-8"><title>Import from PuTTY / WinSCP / FileZilla / KiTTY / SecureCRT / OpenSSH / SuperPuTTY</title><link rel="stylesheet" href="assets/style.css"></head>
 <body>
 <h1>Import sessions from other programs</h1>
 
@@ -18,7 +18,8 @@
 ├── [WinSCP]
 ├── [FileZilla]
 ├── [KiTTY]
-└── [OpenSSH]</pre>
+├── [OpenSSH]
+└── [SuperPuTTY]</pre>
 
 <p>Only the programs that were actually found are listed.</p>
 
@@ -57,7 +58,7 @@
   </tr>
   <tr>
     <td><b>PuTTY</b></td>
-    <td><code>HKCU\Software\SimonTatham\PuTTY\Sessions</code><br>(also used by ExtraPuTTY, PuTTY CAC, mtPuTTY, SuperPuTTY)</td>
+    <td><code>HKCU\Software\SimonTatham\PuTTY\Sessions</code><br>(also used by ExtraPuTTY, PuTTY CAC, mtPuTTY)</td>
     <td>A <code>putty.reg</code> export file</td>
   </tr>
   <tr>
@@ -80,10 +81,19 @@
     <td><code>%USERPROFILE%\.ssh\config</code> (where OpenSSH for Windows keeps it)</td>
     <td>Any OpenSSH client config file</td>
   </tr>
+  <tr>
+    <td><b>SuperPuTTY</b></td>
+    <td><code>Sessions.XML</code> in the settings folder named in <code>%USERPROFILE%\SuperPuTTY.settings</code>, otherwise <code>Documents\SuperPuTTY\</code></td>
+    <td>A <code>Sessions.XML</code> (a portable copy keeps it beside its <code>SuperPuTTY.settings</code>)</td>
+  </tr>
 </table>
 
 <div class="note">
   <b>OpenSSH config.</b> Every concrete <code>Host</code> name is a session; patterns such as <code>Host 10.*</code> or <code>Host *</code> are not listed but their values apply to the hosts they match, the first value found winning, exactly as <code>ssh myserver</code> resolves them. Read: <code>HostName</code>, <code>Port</code>, <code>User</code> (your Windows user name when absent, as <code>ssh</code> does), the first <code>IdentityFile</code>, <code>ProxyJump</code> with one hop, and <code>Include</code>. <code>Match all</code> and <code>Match host</code> / <code>originalhost</code> blocks apply like <code>Host</code>; other <code>Match</code> conditions cannot be evaluated here, so their blocks are skipped, and a session that a <code>ProxyJump</code> or <code>ProxyCommand</code> in such a block may apply to is refused. A <code>ProxyCommand</code> or a chain of jump hosts is refused. The config stays the place the settings live: <code>Enter</code> connects with what it says, and an edit to the config or to any file it includes shows the next time you open <code>[OpenSSH]</code>.
+</div>
+
+<div class="note">
+  <b>SuperPuTTY.</b> SuperPuTTY starts PuTTY with a saved PuTTY session (<i>PuTTY Session Profile</i>) and its own host, port and user name on top. The plugin does the same: host, port and user come from SuperPuTTY, the key, agent, encoding, proxy and jump host from that PuTTY session, or from PuTTY's <i>Default Settings</i> when it does not exist. SuperPuTTY's <i>Extra PuTTY Arguments</i> and its default PuTTY parameters are read as well: <code>-i</code>, <code>-P</code>, <code>-l</code>, <code>-pw</code>, <code>-agent</code> and <code>-noagent</code> are taken over; <code>-J</code>, <code>-proxycmd</code>, <code>-nc</code>, <code>-load</code> or another protocol refuse the session. Session links to other files (<i>collections</i>) are not followed.
 </div>
 
 <div class="note">
@@ -97,6 +107,7 @@
 <ul>
   <li><b>SecureCRT</b> — non-SSH2 sessions are skipped.</li>
   <li><b>PuTTY / KiTTY</b> — only <code>Protocol=ssh</code>.</li>
+  <li><b>SuperPuTTY</b> — only <code>SSH</code> sessions; RDP, VNC, Telnet, a local shell and the rest are skipped.</li>
   <li><b>WinSCP</b> — SFTP and SCP sessions are kept; FTP, WebDAV and S3 are skipped. Saved window layouts (<i>Workspaces</i>) are not sessions and never appear.</li>
   <li><b>FileZilla</b> — only <code>SFTP</code> sites; FTP, FTPS, WebDAV and S3 are skipped.</li>
 </ul>
@@ -106,17 +117,17 @@
 <h2>What is carried over</h2>
 
 <table border="1" cellpadding="5" cellspacing="0">
-  <tr><th>Setting</th><th>SecureCRT</th><th>PuTTY</th><th>WinSCP</th><th>FileZilla</th><th>KiTTY</th><th>OpenSSH</th></tr>
-  <tr><td>Host and port</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
-  <tr><td>User name</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
-  <tr><td>Key file</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
-  <tr><td>SSH agent</td><td>&mdash;</td><td>yes</td><td>yes</td><td>&mdash;</td><td>yes</td><td>&mdash;</td></tr>
-  <tr><td>File name encoding</td><td>yes</td><td>yes</td><td>&mdash;</td><td>yes</td><td>yes</td><td>UTF-8</td></tr>
-  <tr><td>Line endings</td><td>&mdash;</td><td>yes</td><td>yes</td><td>&mdash;</td><td>yes</td><td>Unix</td></tr>
-  <tr><td>SCP transport</td><td>&mdash;</td><td>&mdash;</td><td>yes</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr>
-  <tr><td>Password</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>partly</td><td>yes</td><td>&mdash;</td></tr>
-  <tr><td>Proxy (HTTP, SOCKS4, SOCKS5)</td><td>on copy</td><td>on copy</td><td>on copy</td><td>on copy</td><td>on copy</td><td>&mdash;</td></tr>
-  <tr><td>Jump host / tunnel</td><td>yes</td><td>yes</td><td>yes</td><td>&mdash;</td><td>refused</td><td>yes</td></tr>
+  <tr><th>Setting</th><th>SecureCRT</th><th>PuTTY</th><th>WinSCP</th><th>FileZilla</th><th>KiTTY</th><th>OpenSSH</th><th>SuperPuTTY</th></tr>
+  <tr><td>Host and port</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td>User name</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td>Key file</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+  <tr><td>SSH agent</td><td>&mdash;</td><td>yes</td><td>yes</td><td>&mdash;</td><td>yes</td><td>&mdash;</td><td>yes</td></tr>
+  <tr><td>File name encoding</td><td>yes</td><td>yes</td><td>&mdash;</td><td>yes</td><td>yes</td><td>UTF-8</td><td>yes</td></tr>
+  <tr><td>Line endings</td><td>&mdash;</td><td>yes</td><td>yes</td><td>&mdash;</td><td>yes</td><td>Unix</td><td>yes</td></tr>
+  <tr><td>SCP transport</td><td>&mdash;</td><td>&mdash;</td><td>yes</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr>
+  <tr><td>Password</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>partly</td><td>yes</td><td>&mdash;</td><td>partly</td></tr>
+  <tr><td>Proxy (HTTP, SOCKS4, SOCKS5)</td><td>on copy</td><td>on copy</td><td>on copy</td><td>on copy</td><td>on copy</td><td>&mdash;</td><td>on copy</td></tr>
+  <tr><td>Jump host / tunnel</td><td>yes</td><td>yes</td><td>yes</td><td>&mdash;</td><td>refused</td><td>yes</td><td>yes</td></tr>
 </table>
 
 <p>The SSH agent setting comes from <i>Attempt authentication using Pageant</i> (<code>TryAgent</code>) in PuTTY, KiTTY and WinSCP, which is on unless turned off there. Agent forwarding (<code>AgentFwd</code>) is not taken over.</p>
@@ -133,6 +144,7 @@
   <li><b>FileZilla</b> — imported when the site uses <i>Save password</i>. Sites protected by a FileZilla master password are skipped and you are prompted instead.</li>
   <li><b>KiTTY</b> — imported. Ticking <i>Save password</i> in KiTTY is an explicit action, so the value is carried over.</li>
   <li><b>OpenSSH</b> — nothing to import; the config holds no passwords.</li>
+  <li><b>SuperPuTTY</b> — its session file holds no password; one written as <code>-pw</code> in the session's extra PuTTY arguments is imported.</li>
 </ul>
 
 <p>An imported password is not stored by the plugin. It is read from the source program's file at the moment you connect, for that one session only, and kept in memory for the connection. The plugin's scan cache only notes that the source has a password. When you copy the session into your own list with <code>F5</code>, the password is saved in Total Commander's password manager, behind the master password: Total Commander asks for the master password, or offers to create one when there is none. <code>sftpplug.ini</code> then holds only <code>password=!</code>, the mark that sends the plugin to the password manager. When the password manager is not available or does not take the password, it does not come along: it is asked for on every connection until you save it in the session's properties (<code>Alt+Enter</code>).</p>
@@ -160,8 +172,8 @@
 <p>A session that reaches its host through a proxy, a jump host or a tunnel in the source program is never connected without it: going straight to the target would look like success while quietly skipping what was put in the way. What happens depends on whether the plugin can rebuild the dependency:</p>
 
 <ul>
-  <li><b>An HTTP, SOCKS4 or SOCKS5 proxy from PuTTY, KiTTY, WinSCP, FileZilla or SecureCRT</b> comes along when you copy the session with <code>F5</code> — into your own session list, or out to a file. FileZilla has one proxy for the whole program, so it comes along with every site that does not bypass it. SecureCRT keeps its proxies as firewall records, and the record the session names is the one that comes along. The copy points at a proxy in <code>[Proxies]</code>: an existing one when the type, address and user name match, otherwise a new one. The proxy password is not carried over; you are asked for it on the first connection if the proxy needs one. Pressing <code>Enter</code> on the session inside <code>[Imports]</code> still refuses and says to copy it first, since connecting has no business creating proxy records.</li>
-  <li><b>A jump host</b> — a WinSCP tunnel, a SecureCRT session firewalled through another session, a PuTTY session using <i>SSH to proxy and use port forwarding</i> — becomes the session's jump host. It works straight from <code>[Imports]</code> and comes along on <code>F5</code>. When PuTTY names a saved session as the proxy host, that session's address, user and key are used. The jump host's password is not carried over; you are asked for it on connect unless a key gets in.</li>
+  <li><b>An HTTP, SOCKS4 or SOCKS5 proxy from PuTTY, SuperPuTTY, KiTTY, WinSCP, FileZilla or SecureCRT</b> comes along when you copy the session with <code>F5</code> — into your own session list, or out to a file. FileZilla has one proxy for the whole program, so it comes along with every site that does not bypass it. SecureCRT keeps its proxies as firewall records, and the record the session names is the one that comes along. The copy points at a proxy in <code>[Proxies]</code>: an existing one when the type, address and user name match, otherwise a new one. The proxy password is not carried over; you are asked for it on the first connection if the proxy needs one. Pressing <code>Enter</code> on the session inside <code>[Imports]</code> still refuses and says to copy it first, since connecting has no business creating proxy records.</li>
+  <li><b>A jump host</b> — a WinSCP tunnel, a SecureCRT session firewalled through another session, a PuTTY session using <i>SSH to proxy and use port forwarding</i>, a SuperPuTTY session whose PuTTY session does so — becomes the session's jump host. It works straight from <code>[Imports]</code> and comes along on <code>F5</code>. When PuTTY names a saved session as the proxy host, that session's address, user and key are used. The jump host's password is not carried over; you are asked for it on connect unless a key gets in.</li>
   <li><b>Anything else</b> — a jump host that itself goes through a proxy or another jump host, a WinSCP tunnel combined with a proxy, a proxy run by a command (Telnet, local command), a SecureCRT firewall record that no longer exists — is refused on <code>Enter</code> and on copying into your session list, with a message naming what is missing. <code>F3</code> still shows the settings: the file names the missing route in an <code>unsupportedroute=</code> line, and dropping that file back onto the plugin is refused while the line is there.</li>
 </ul>
 

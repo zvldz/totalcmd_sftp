@@ -7,6 +7,7 @@
 #include "FileZillaAdapter.h"
 #include "KittyAdapter.h"
 #include "SecureCrtAdapter.h"
+#include "SuperPuttyAdapter.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -361,4 +362,52 @@ TEST_CASE("kitty: session files read, templates and other protocols left out")
     CHECK(!l.settings.useagent);
     CHECK(l.settings.password.empty());
     (void)sessions;
+}
+
+TEST_CASE("superputty: SSH sessions are listed by their id, the rest left out")
+{
+    TempDir dir("superputty");
+    const std::string xml = dir.File("Sessions.XML",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<ArrayOfSessionData xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n"
+        "  <SessionData SessionId=\"Team/web\" SessionName=\"web\" Host=\"web.example\" Port=\"2222\" "
+        "Proto=\"SSH\" PuttySession=\"Default Settings\" Username=\"me\" />\n"
+        "  <SessionData SessionId=\"desk\" Host=\"desk.example\" Port=\"3389\" Proto=\"RDP\" />\n"
+        "  <SessionData SessionId=\"nohost\" Host=\"\" Port=\"22\" Proto=\"SSH\" />\n"
+        "  <SessionData SessionId=\"more\" Host=\"x\" Proto=\"SSH\" CollectionLocation=\"other.xml\" />\n"
+        "  <SessionData SessionId=\"../out\" Host=\"y\" Proto=\"SSH\" />\n"
+        "  <SessionData SessionId=\"a &amp; b\" Host=\"z.example\" Port=\"22\" Proto=\"SSH\" />\n"
+        "</ArrayOfSessionData>\n");
+    sftp::SuperPuttyAdapter adapter;
+    const auto names = Names(adapter.EnumerateCustomPath(xml));
+    CHECK_EQ(names.size(), size_t(2));
+    CHECK(Has(names, "Team/web"));
+    CHECK(Has(names, "a & b"));
+
+    const std::string other = dir.File("other.XML", "<FileZilla3></FileZilla3>");
+    CHECK(adapter.EnumerateCustomPath(other).status == sftp::EnumerationStatus::Unreachable);
+}
+
+TEST_CASE("superputty: arguments set port, user, key and password; a route refuses")
+{
+    sftp::SuperPuttyArgs args;
+    args.port = 22;
+    CHECK(sftp::ParseSuperPuttyArgs("-P 2200 -l \"admin user\" -i \"C:\keys\my key.ppk\" -pw s3cret -X", args));
+    CHECK_EQ(args.port, 2200ul);
+    CHECK_EQ(args.user, std::string("admin user"));
+    CHECK_EQ(args.keyFile, std::string("C:\keys\my key.ppk"));
+    CHECK(args.hasPassword);
+    CHECK_EQ(args.password, std::string("s3cret"));
+    CHECK(sftp::ParseSuperPuttyArgs("-noagent -P 2300", args));
+    CHECK_EQ(args.agent, 0);
+    CHECK_EQ(args.port, 2300ul);
+
+    sftp::SuperPuttyArgs jump;
+    CHECK(!sftp::ParseSuperPuttyArgs("-l me -J bastion.example", jump));
+    CHECK_EQ(jump.refusedArg, std::string("-J"));
+    CHECK(!sftp::ParseSuperPuttyArgs("-P 1", jump));
+
+    sftp::SuperPuttyArgs proxy;
+    CHECK(!sftp::ParseSuperPuttyArgs("-proxycmd \"nc %host %port\"", proxy));
+    CHECK_EQ(proxy.refusedArg, std::string("-proxycmd"));
 }
