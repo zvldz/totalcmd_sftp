@@ -228,7 +228,7 @@ Sessions from other programs appear in an `[Imports]` folder in the plugin root,
 | PuTTY | `HKCU\Software\SimonTatham\PuTTY\Sessions` | A `putty.reg` export |
 | WinSCP | `HKCU\Software\Martin Prikryl\WinSCP 2\Sessions` | A portable `WinSCP.ini` |
 | FileZilla | `%APPDATA%\FileZilla\sitemanager.xml` | Any `sitemanager.xml` |
-| KiTTY | `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%` under `KiTTY\Sessions\`, or the path behind the `.kitty` file association | The `Sessions\` folder or the install root |
+| KiTTY | The registry (`HKCU\Software\9bis.com\KiTTY\Sessions`, KiTTY's default), and session files in `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%` under `KiTTY\Sessions\`, or the path behind the `.kitty` file association | The `Sessions\` folder or the install root |
 | OpenSSH | `%USERPROFILE%\.ssh\config` | Any OpenSSH client config file |
 | SuperPuTTY | `Sessions.XML` in the folder `%USERPROFILE%\SuperPuTTY.settings` names, else `Documents\SuperPuTTY\`; the rest of a session from the PuTTY (or KiTTY) session it loads; collections in local files followed | A `Sessions.XML` |
 

@@ -73,7 +73,7 @@
   </tr>
   <tr>
     <td><b>KiTTY</b></td>
-    <td><code>%APPDATA%\KiTTY\Sessions\</code>, <code>%LOCALAPPDATA%\KiTTY\Sessions\</code>, <code>%USERPROFILE%\KiTTY\Sessions\</code>, or the folder registered for the <code>.kitty</code> file association</td>
+    <td>The registry, <code>HKCU\Software\9bis.com\KiTTY\Sessions</code>, where KiTTY keeps its sessions by default; and session files (<code>savemode=dir</code> in <code>kitty.ini</code>) in <code>%APPDATA%\KiTTY\Sessions\</code>, <code>%LOCALAPPDATA%\KiTTY\Sessions\</code>, <code>%USERPROFILE%\KiTTY\Sessions\</code>, or the folder registered for the <code>.kitty</code> file association. A session in both is taken from its file</td>
     <td>The <code>Sessions\</code> folder, or the KiTTY install root — the plugin steps into <code>Sessions\</code> by itself</td>
   </tr>
   <tr>

@@ -349,6 +349,14 @@ side works; full operation of the extra build there is not guaranteed.
 
 ### Fixes
 
+- **`[KiTTY]` lists the sessions of an installed KiTTY too.** KiTTY keeps
+  its sessions in the registry unless `kitty.ini` says `savemode=dir`, and
+  only the session files of that mode were read, so a KiTTY set up the
+  usual way showed an empty folder. The registry sessions are listed now,
+  SSH ones only, with their saved passwords; a session that is both in a
+  file and in the registry (after KiTTY's `-convert-dir`) shows once, from
+  its file. A SuperPuTTY that starts such a KiTTY gets its session
+  profiles from there as well.
 - **An import source opens without a stall after its program changed its
   files.** Opening `[Imports]\<source>` the first time after Total
   Commander starts, or after SecureCRT, FileZilla and the others rewrote

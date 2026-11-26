@@ -6,13 +6,16 @@
 #include "OpenSshAdapter.h"
 #include "FileZillaAdapter.h"
 #include "KittyAdapter.h"
+#include "PuttyAdapter.h"
 #include "SecureCrtAdapter.h"
 #include "SuperPuttyAdapter.h"
 
 #include <windows.h>
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -447,6 +450,73 @@ TEST_CASE("superputty: a collection brings the sessions of its file, under its i
     names = Names(adapter.EnumerateCustomPath(xml));
     CHECK_EQ(names.size(), size_t(5));
     CHECK(Has(names, "Ops/more/queue"));
+}
+
+TEST_CASE("registry sessions: listed by protocol, loaded, values read")
+{
+    // A key of the test's own, under the same layout as PuTTY's and KiTTY's.
+    const std::string base = "Software\\sftpplug-unit-" + std::to_string(GetCurrentProcessId());
+    const std::string root = base + "\\Sessions";
+    // Removed however the test ends, so no key is left in the user's registry.
+    struct Cleanup {
+        const std::string& key;
+        ~Cleanup()
+        {
+            HKEY h = nullptr;
+            if (RegOpenKeyExA(HKEY_CURRENT_USER, key.c_str(), 0,
+                              DELETE | KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE | KEY_SET_VALUE,
+                              &h) == ERROR_SUCCESS) {
+                RegDeleteTreeA(h, nullptr);
+                RegCloseKey(h);
+            }
+            RegDeleteKeyA(HKEY_CURRENT_USER, key.c_str());
+        }
+    };
+    std::optional<Cleanup> cleanup(Cleanup{ base });
+    auto put = [&](const char* session, const char* name, const char* value) {
+        HKEY key = nullptr;
+        RegCreateKeyExA(HKEY_CURRENT_USER, (root + "\\" + session).c_str(), 0, nullptr, 0,
+                        KEY_WRITE, nullptr, &key, nullptr);
+        RegSetValueExA(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value),
+                       static_cast<DWORD>(std::strlen(value) + 1));
+        RegCloseKey(key);
+    };
+    put("my%20web", "HostName", "web.example");
+    put("my%20web", "Protocol", "ssh");
+    put("my%20web", "UserName", "deploy");
+    put("my%20web", "Password", "opaque");
+    put("plain", "HostName", "plain.example");
+    put("old", "HostName", "old.example");
+    put("old", "Protocol", "telnet");
+    put("Default%20Settings", "UserName", "nobody");
+    put("nohost", "Protocol", "ssh");
+
+    const auto sshOnly = Names(sftp::PuttyAdapter::EnumerateRegistry(root.c_str(), true, "standard"));
+    CHECK_EQ(sshOnly.size(), size_t(3));
+    CHECK(Has(sshOnly, "my web"));
+    CHECK(Has(sshOnly, "plain"));
+    CHECK(Has(sshOnly, "nohost"));
+    const auto all = Names(sftp::PuttyAdapter::EnumerateRegistry(root.c_str(), false, "standard"));
+    CHECK_EQ(all.size(), size_t(4));
+
+    tConnectSettings s;
+    sftp::SessionDependency dep;
+    CHECK(sftp::PuttyAdapter::LoadRegistrySession(root.c_str(), "my web", &s, &dep));
+    CHECK_EQ(s.server, std::string("web.example"));
+    CHECK_EQ(s.user, std::string("deploy"));
+    tConnectSettings none;
+    CHECK(!sftp::PuttyAdapter::LoadRegistrySession(root.c_str(), "nohost", &none, &dep));
+    tConnectSettings tmpl;
+    CHECK(sftp::PuttyAdapter::LoadTemplate(root.c_str(), "nohost", &tmpl, &dep));
+
+    std::string value;
+    CHECK(sftp::PuttyAdapter::ReadRegistryValue(root.c_str(), "my web", "Password", value));
+    CHECK_EQ(value, std::string("opaque"));
+    CHECK(!sftp::PuttyAdapter::ReadRegistryValue(root.c_str(), "plain", "Password", value));
+
+    cleanup.reset();
+    CHECK_EQ(int(sftp::PuttyAdapter::EnumerateRegistry(root.c_str(), true, "standard").status),
+             int(sftp::EnumerationStatus::Unreachable));
 }
 
 TEST_CASE("kitty: a template needs neither host nor SSH")

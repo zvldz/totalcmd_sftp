@@ -356,10 +356,16 @@ std::string PuttyAdapter::CustomPathStamp(const std::string& path) const
 
 EnumerationResult PuttyAdapter::EnumerateStandard()
 {
+    return EnumerateRegistry(kPuttySessionsRoot, false, "standard");
+}
+
+EnumerationResult PuttyAdapter::EnumerateRegistry(const char* registryRoot, bool sshOnly,
+                                                  const std::string& sourceOrigin)
+{
     EnumerationResult r;
 
     HKEY root = nullptr;
-    LONG rc = RegOpenKeyExA(HKEY_CURRENT_USER, kPuttySessionsRoot,
+    LONG rc = RegOpenKeyExA(HKEY_CURRENT_USER, registryRoot,
                              0, KEY_READ, &root);
     if (rc != ERROR_SUCCESS) {
         r.status = EnumerationStatus::Unreachable;
@@ -384,9 +390,21 @@ EnumerationResult PuttyAdapter::EnumerateStandard()
             _stricmp(nameBuf.data(), "Default Settings")   == 0)
             continue;
 
+        if (sshOnly) {
+            std::string proto;
+            HKEY key = nullptr;
+            if (RegOpenKeyExA(root, nameBuf.data(), 0, KEY_READ, &key) == ERROR_SUCCESS) {
+                ReadRegString(key, "Protocol", proto);
+                RegCloseKey(key);
+            }
+            // No Protocol value is PuTTY's default, SSH.
+            if (!proto.empty() && _stricmp(proto.c_str(), "ssh") != 0)
+                continue;
+        }
+
         ExternalSessionEntry e;
         e.displayName  = DecodedNameToUtf8(PuttyUrlDecode(std::string(nameBuf.data(), nameLen)));
-        e.sourceOrigin = "standard";
+        e.sourceOrigin = sourceOrigin;
         r.sessions.push_back(std::move(e));
     }
     RegCloseKey(root);
@@ -432,6 +450,26 @@ bool PuttyAdapter::LoadSettings(const ExternalSessionEntry& entry,
                                  SessionDependency* dependency)
 {
     return LoadSessionFields(entry, kPuttySessionsRoot, true, out, dependency);
+}
+
+bool PuttyAdapter::LoadRegistrySession(const char* registryRoot, const std::string& name,
+                                       pConnectSettings out, SessionDependency* dependency)
+{
+    ExternalSessionEntry entry;
+    entry.displayName  = name;
+    entry.sourceOrigin = "standard";
+    return LoadSessionFields(entry, registryRoot, true, out, dependency);
+}
+
+bool PuttyAdapter::ReadRegistryValue(const char* registryRoot, const std::string& name,
+                                     const char* value, std::string& out)
+{
+    HKEY key = OpenSessionKey(registryRoot, name);
+    if (!key)
+        return false;
+    const bool got = ReadRegString(key, value, out);
+    RegCloseKey(key);
+    return got;
 }
 
 bool PuttyAdapter::LoadTemplate(const char* registryRoot, const std::string& name,

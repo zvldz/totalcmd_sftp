@@ -58,6 +58,21 @@ public:
         return "PuTTY registry export (*.reg)\0*.reg\0All files (*.*)\0*.*\0";
     }
 
+    // The sessions under HKCU\`registryRoot`, "Default Settings" left out,
+    // each with `sourceOrigin`. With `sshOnly`, only those whose Protocol
+    // is ssh or not given. KiTTY's registry sessions have PuTTY's keys.
+    static EnumerationResult EnumerateRegistry(const char* registryRoot, bool sshOnly,
+                                               const std::string& sourceOrigin);
+
+    // LoadSettings for the registry session `name` under HKCU\`registryRoot`.
+    static bool LoadRegistrySession(const char* registryRoot, const std::string& name,
+                                    pConnectSettings out, SessionDependency* dependency);
+
+    // The string value `value` of the registry session `name`, as stored:
+    // a field PuTTY's own keys do not cover (KiTTY's Password).
+    static bool ReadRegistryValue(const char* registryRoot, const std::string& name,
+                                  const char* value, std::string& out);
+
     // The fields of the registry session `name` under HKCU\`registryRoot`,
     // for a program that starts PuTTY (or KiTTY, whose registry sessions
     // have the same keys) with `-load <name>` and a host of its own

@@ -22,8 +22,8 @@ namespace sftp {
 //
 // The PuTTY sessions come from KiTTY instead when <PuttyExe> is named
 // "kitty…": the Sessions folder beside that exe if there is one,
-// HKCU\Software\9bis.com\KiTTY\Sessions otherwise (KittyAdapter /
-// PuttyAdapter).
+// HKCU\Software\9bis.com\KiTTY\Sessions otherwise (KittyAdapter, which
+// reads both, saved password included).
 //
 // Sessions.XML is an `<ArrayOfSessionData>` of `<SessionData>` elements,
 // every field an attribute:

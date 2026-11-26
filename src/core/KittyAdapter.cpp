@@ -1,4 +1,5 @@
 #include "KittyAdapter.h"
+#include "PuttyAdapter.h"
 #include "SftpClient.h"
 #include "SftpInternal.h"     // EncryptString for password re-wrap
 #include "KittyDecrypt.h"     // DecryptKittyPassword (native, no external exe)
@@ -25,6 +26,9 @@ namespace {
 // KiTTY session files live in a `Sessions` subdirectory of the install root.
 // This name is fixed by KiTTY itself and does not vary between versions.
 constexpr const char* kSessionsDirName = "Sessions";
+
+// KiTTY's default store: registry sessions with PuTTY's keys.
+constexpr const char* kKittyRegistryRoot = "Software\\9bis.com\\KiTTY\\Sessions";
 
 // Paths in this adapter are UTF-8, like every string an adapter handles.
 bool PathIsDirectory(const std::string& path)
@@ -282,28 +286,26 @@ EnumerationResult EnumerateSessionsDir(const std::string& dir,
     return r;
 }
 
-// Password import: KiTTY's obfuscated `Password` blob from the contents the
-// rest of the session was read from, decoded with our built-in KittyDecrypt
-// and re-wrapped with the plugin's own EncryptString, as sftpplug.ini keeps
+// Password import: KiTTY's obfuscated `Password` blob, as the session's file
+// or registry key holds it, decoded with our built-in KittyDecrypt and
+// re-wrapped with the plugin's own EncryptString, as sftpplug.ini keeps
 // passwords. Silent no-op when nothing is stored — KiTTY leaves `Password`
 // absent for sessions the user did not opt to save. With `presenceOnly` the
 // blob is only noted, not decoded.
-void ImportKittyPassword(const std::string& content,
+void ImportKittyPassword(const std::string& encPass,
+                          std::string term,
                           const std::string& host,
                           pConnectSettings out,
                           bool presenceOnly)
 {
-    std::string encPass;
-    sftp::ScopedWipe wipeEnc(encPass);
-    if (!KittyString(content, "Password", encPass) || encPass.empty())
+    if (encPass.empty())
         return;
     if (presenceOnly) {
         out->password = "*";
         return;
     }
 
-    std::string term;
-    if (!KittyString(content, "TerminalType", term) || term.empty())
+    if (term.empty())
         term = "xterm";
 
     std::string plain;
@@ -328,18 +330,40 @@ void ImportKittyPassword(const std::string& content,
     SecureZeroMemory(encBuf.data(), encBuf.size());
 }
 
+// The password of the registry session `name`; the key is derived from
+// its HostName as stored.
+void ImportKittyRegistryPassword(const std::string& name, pConnectSettings out, bool presenceOnly)
+{
+    std::string encPass, term, host;
+    sftp::ScopedWipe wipeEnc(encPass);
+    if (!PuttyAdapter::ReadRegistryValue(kKittyRegistryRoot, name, "Password", encPass))
+        return;
+    PuttyAdapter::ReadRegistryValue(kKittyRegistryRoot, name, "TerminalType", term);
+    PuttyAdapter::ReadRegistryValue(kKittyRegistryRoot, name, "HostName", host);
+    ImportKittyPassword(encPass, term, host, out, presenceOnly);
+}
+
+bool RegistryStoreExists()
+{
+    HKEY key = nullptr;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER, kKittyRegistryRoot, 0, KEY_READ, &key) != ERROR_SUCCESS)
+        return false;
+    RegCloseKey(key);
+    return true;
+}
+
 }  // namespace
 
 bool KittyAdapter::DetectStandard() const noexcept
 {
-    return !ResolveStandardSessionsDir().empty();
+    return !ResolveStandardSessionsDir().empty() || RegistryStoreExists();
 }
 
 std::string KittyAdapter::ChangeStamp() const
 {
     const std::string dir = ResolveStandardSessionsDir();
-    if (dir.empty()) return {};
-    return FolderChangeStamp(Utf8PathToWide(dir));
+    return (dir.empty() ? std::string() : FolderChangeStamp(Utf8PathToWide(dir))) +
+           RegistryChangeStamp(kKittyRegistryRoot);
 }
 
 std::string KittyAdapter::CustomPathStamp(const std::string& path) const
@@ -352,9 +376,28 @@ std::string KittyAdapter::CustomPathStamp(const std::string& path) const
 
 EnumerationResult KittyAdapter::EnumerateStandard()
 {
+    // The file store and the registry; a name in both (after KiTTY's
+    // -convert-dir) is the file's.
     const std::string dir = ResolveStandardSessionsDir();
     SFTP_LOG("KITTY", "EnumerateStandard: dir='%s'", dir.c_str());
-    return EnumerateSessionsDir(dir, "standard");
+    EnumerationResult r = EnumerateSessionsDir(dir, "standard");
+    const EnumerationResult reg = PuttyAdapter::EnumerateRegistry(kKittyRegistryRoot, true, "standard");
+    if (reg.status == EnumerationStatus::Unreachable)
+        return r;
+    size_t added = 0;
+    for (const auto& e : reg.sessions) {
+        bool listed = false;
+        for (const auto& have : r.sessions)
+            listed = listed || have.displayName == e.displayName;
+        if (!listed) {
+            r.sessions.push_back(e);
+            ++added;
+        }
+    }
+    SFTP_LOG("KITTY", "EnumerateStandard: registry sessions=%zu added=%zu",
+             reg.sessions.size(), added);
+    r.status = r.sessions.empty() ? EnumerationStatus::OkEmpty : EnumerationStatus::OkWithSessions;
+    return r;
 }
 
 EnumerationResult KittyAdapter::EnumerateCustomPath(const std::string& path)
@@ -373,22 +416,45 @@ bool KittyAdapter::LoadSettings(const ExternalSessionEntry& entry,
 {
     if (!out) return false;
 
-    // Resolve the directory this entry lives in.
+    // Resolve the directory this entry lives in. The standard channel also
+    // holds the registry's sessions, read when the file store has no such
+    // file.
     std::string dir;
     if (entry.sourceOrigin == "standard") {
         dir = ResolveStandardSessionsDir();
-    } else {
-        dir = NormalizeCustomPath(entry.sourceOrigin);
+        if (!dir.empty() && LoadSessionFile(dir, entry, true, out, dependency))
+            return true;
+        return LoadRegistrySession(entry.displayName, true, entry.passwordPresenceOnly,
+                                   out, dependency);
     }
+    dir = NormalizeCustomPath(entry.sourceOrigin);
     if (dir.empty()) return false;
     return LoadSessionFile(dir, entry, true, out, dependency);
+}
+
+bool KittyAdapter::LoadRegistrySession(const std::string& name, bool requireHost,
+                                       bool passwordPresenceOnly, pConnectSettings out,
+                                       SessionDependency* dependency)
+{
+    const bool ok = requireHost
+        ? PuttyAdapter::LoadRegistrySession(kKittyRegistryRoot, name, out, dependency)
+        : PuttyAdapter::LoadTemplate(kKittyRegistryRoot, name, out, dependency);
+    if (!ok)
+        return false;
+    ImportKittyRegistryPassword(name, out, passwordPresenceOnly);
+    SFTP_LOG("KITTY", "LoadSettings ok (registry): display='%s' server='%s' user='%s' pass=%s",
+             name.c_str(), out->server.c_str(), out->user.c_str(),
+             out->password.empty() ? "no" : "yes");
+    return true;
 }
 
 bool KittyAdapter::LoadTemplate(const std::string& sessionsDir, const std::string& name,
                                 bool passwordPresenceOnly, pConnectSettings out,
                                 SessionDependency* dependency)
 {
-    if (!out || sessionsDir.empty()) return false;
+    if (!out) return false;
+    if (sessionsDir.empty())
+        return LoadRegistrySession(name, false, passwordPresenceOnly, out, dependency);
     ExternalSessionEntry entry;
     entry.displayName          = name;
     entry.passwordPresenceOnly = passwordPresenceOnly;
@@ -489,7 +555,11 @@ bool KittyAdapter::LoadSessionFile(const std::string& dir, const ExternalSession
 
     // Password decoder derives its key from the raw HostName field, not
     // the composed `host:port` string — pass `host` here, never `out->server`.
-    ImportKittyPassword(content, host, out, entry.passwordPresenceOnly);
+    std::string encPass, term;
+    sftp::ScopedWipe wipeEnc(encPass);
+    KittyString(content, "Password", encPass);
+    KittyString(content, "TerminalType", term);
+    ImportKittyPassword(encPass, term, host, out, entry.passwordPresenceOnly);
 
     SFTP_LOG("KITTY",
              "LoadSettings ok: display='%s' server='%s' user='%s' priv='%s' pass=%s",

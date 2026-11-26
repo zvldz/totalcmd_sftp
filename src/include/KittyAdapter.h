@@ -6,13 +6,15 @@ namespace sftp {
 
 // KiTTY session source — https://www.9bis.net/kitty/
 //
-// KiTTY keeps its sessions in the registry by default
-// (HKCU\Software\9bis.com\KiTTY\Sessions); this source reads its file
-// store, `savemode=dir` in kitty.ini, where every session lives as a
-// plain-text `Key\Value\` file under
-// `<install-dir>\Sessions\<url-encoded name>`, top level only (KiTTY's
-// `-folder` subfolders are not read). The install directory is wherever
-// the user unpacked the ZIP — there is no canonical Program Files layout.
+// KiTTY keeps its sessions in the registry by default, under
+// HKCU\Software\9bis.com\KiTTY\Sessions with PuTTY's keys (read through
+// PuttyAdapter), or, with `savemode=dir` in kitty.ini, as plain-text
+// `Key\Value\` files under `<install-dir>\Sessions\<url-encoded name>`,
+// top level only (KiTTY's `-folder` subfolders are not read). The install
+// directory is wherever the user unpacked the ZIP — there is no canonical
+// Program Files layout.
+//
+// The standard channel lists both stores; a name in both is the file's.
 //
 // Standard channel: probe a handful of common install locations
 //   %APPDATA%\KiTTY\Sessions\
@@ -73,17 +75,24 @@ public:
     CustomPathPickerKind CustomPathPicker() const noexcept override
     { return CustomPathPickerKind::Folder; }
 
-    // The fields of the session file `name` in `sessionsDir`, for a program
-    // that starts KiTTY with `-load <name>` and a host of its own
-    // (SuperPuTTY). A session without a host or of another protocol
-    // qualifies here: it is a template, and `out->server` is then left for
-    // the caller. A saved password is carried as LoadSettings does. False
-    // when there is no such file.
+    // The fields of the session `name` in the file store `sessionsDir`, or
+    // in the registry when it is empty, for a program that starts KiTTY
+    // with `-load <name>` and a host of its own (SuperPuTTY). A session
+    // without a host or of another protocol qualifies here: it is a
+    // template, and `out->server` is then left for the caller. A saved
+    // password is carried as LoadSettings does. False when there is no
+    // such session.
     static bool LoadTemplate(const std::string& sessionsDir, const std::string& name,
                              bool passwordPresenceOnly, pConnectSettings out,
                              SessionDependency* dependency);
 
 private:
+    // A registry session, its password included; `requireHost` refuses
+    // one without a host.
+    static bool LoadRegistrySession(const std::string& name, bool requireHost,
+                                    bool passwordPresenceOnly, pConnectSettings out,
+                                    SessionDependency* dependency);
+
     // LoadSettings and LoadTemplate: `requireHost` refuses a session
     // without a host or of a protocol other than SSH.
     static bool LoadSessionFile(const std::string& dir, const ExternalSessionEntry& entry,

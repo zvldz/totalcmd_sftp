@@ -156,6 +156,7 @@ std::wstring SettingsPathOf(const std::string& origin)
 // key otherwise.
 struct SessionStore {
     const char* registryRoot = kPuttySessionsRoot;
+    bool        kitty = false;
     std::string kittyDir;   // the Sessions folder; empty for a registry store
 };
 
@@ -167,6 +168,7 @@ SessionStore StoreOf(const xml::XmlNode& settings)
     const std::wstring name = slash == std::wstring::npos ? exe : exe.substr(slash + 1);
     if (_wcsnicmp(name.c_str(), L"kitty", 5) != 0)
         return store;
+    store.kitty        = true;
     store.registryRoot = kKittySessionsRoot;
     if (slash != std::wstring::npos) {
         const std::wstring dir = exe.substr(0, slash) + L"\\Sessions";
@@ -185,7 +187,8 @@ std::string StoreStamp(const SessionStore& store)
 bool LoadFromStore(const SessionStore& store, const std::string& name, bool passwordPresenceOnly,
                    pConnectSettings out, SessionDependency* dependency)
 {
-    if (!store.kittyDir.empty())
+    // KittyAdapter reads its registry too, the saved password with it.
+    if (store.kitty)
         return KittyAdapter::LoadTemplate(store.kittyDir, name, passwordPresenceOnly, out, dependency);
     return PuttyAdapter::LoadTemplate(store.registryRoot, name, out, dependency);
 }
