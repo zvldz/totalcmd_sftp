@@ -381,7 +381,7 @@ EnumerationResult KittyAdapter::EnumerateStandard()
     const std::string dir = ResolveStandardSessionsDir();
     SFTP_LOG("KITTY", "EnumerateStandard: dir='%s'", dir.c_str());
     EnumerationResult r = EnumerateSessionsDir(dir, "standard");
-    const EnumerationResult reg = PuttyAdapter::EnumerateRegistry(kKittyRegistryRoot, true, "standard");
+    const EnumerationResult reg = PuttyAdapter::EnumerateRegistry(kKittyRegistryRoot, "standard");
     if (reg.status == EnumerationStatus::Unreachable)
         return r;
     size_t added = 0;

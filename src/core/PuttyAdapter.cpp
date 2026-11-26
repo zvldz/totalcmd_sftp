@@ -356,10 +356,10 @@ std::string PuttyAdapter::CustomPathStamp(const std::string& path) const
 
 EnumerationResult PuttyAdapter::EnumerateStandard()
 {
-    return EnumerateRegistry(kPuttySessionsRoot, false, "standard");
+    return EnumerateRegistry(kPuttySessionsRoot, "standard");
 }
 
-EnumerationResult PuttyAdapter::EnumerateRegistry(const char* registryRoot, bool sshOnly,
+EnumerationResult PuttyAdapter::EnumerateRegistry(const char* registryRoot,
                                                   const std::string& sourceOrigin)
 {
     EnumerationResult r;
@@ -389,18 +389,6 @@ EnumerationResult PuttyAdapter::EnumerateRegistry(const char* registryRoot, bool
         if (_stricmp(nameBuf.data(), "Default%20Settings") == 0 ||
             _stricmp(nameBuf.data(), "Default Settings")   == 0)
             continue;
-
-        if (sshOnly) {
-            std::string proto;
-            HKEY key = nullptr;
-            if (RegOpenKeyExA(root, nameBuf.data(), 0, KEY_READ, &key) == ERROR_SUCCESS) {
-                ReadRegString(key, "Protocol", proto);
-                RegCloseKey(key);
-            }
-            // No Protocol value is PuTTY's default, SSH.
-            if (!proto.empty() && _stricmp(proto.c_str(), "ssh") != 0)
-                continue;
-        }
 
         ExternalSessionEntry e;
         e.displayName  = DecodedNameToUtf8(PuttyUrlDecode(std::string(nameBuf.data(), nameLen)));
@@ -489,7 +477,7 @@ bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, const ch
 
     // Field values, populated from whichever channel this entry came
     // from. Empty string / zero here means "field not present".
-    std::string host, userName, keyFile, lineCodePage, proxyHost, proxyUser;
+    std::string host, protocol, userName, keyFile, lineCodePage, proxyHost, proxyUser;
     DWORD       port = 0, useAgent = 0, enterSendsCrLf = 0, proxyMethod = 0, proxyPort = 0;
     bool        hasPort = false, hasEnterSendsCrLf = false, hasProxyMethod = false,
                 hasProxyPort = false;
@@ -506,6 +494,7 @@ bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, const ch
             return false;
         }
         host = PuttyUrlDecode(host);
+        ReadRegString(key, "Protocol", protocol);
 
         hasPort = ReadRegDword(key, "PortNumber", port);
 
@@ -557,6 +546,7 @@ bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, const ch
         pickString("HostName", host);
         host = PuttyUrlDecode(host);
         if (requireHost && host.empty()) return false;
+        pickString("Protocol", protocol);
 
         pickDword("PortNumber", port, hasPort);
 
@@ -580,6 +570,13 @@ bool PuttyAdapter::LoadSessionFields(const ExternalSessionEntry& entry, const ch
         pickString("ProxyUsername", proxyUser);
         proxyUser = PuttyUrlDecode(proxyUser);
     }
+
+    // Only an SSH session is one to connect; no Protocol is PuTTY's
+    // default, SSH. Telnet, rlogin, raw and serial sessions are left out, as
+    // the scan skips a session this refuses. A template takes the protocol
+    // from its caller's command line.
+    if (requireHost && !protocol.empty() && _stricmp(protocol.c_str(), "ssh") != 0)
+        return false;
 
     // Method 6 is an SSH session in front of the host, which becomes the
     // jump host. A saved session named as the proxy host describes it, and

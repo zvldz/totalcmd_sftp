@@ -491,13 +491,10 @@ TEST_CASE("registry sessions: listed by protocol, loaded, values read")
     put("Default%20Settings", "UserName", "nobody");
     put("nohost", "Protocol", "ssh");
 
-    const auto sshOnly = Names(sftp::PuttyAdapter::EnumerateRegistry(root.c_str(), true, "standard"));
-    CHECK_EQ(sshOnly.size(), size_t(3));
-    CHECK(Has(sshOnly, "my web"));
-    CHECK(Has(sshOnly, "plain"));
-    CHECK(Has(sshOnly, "nohost"));
-    const auto all = Names(sftp::PuttyAdapter::EnumerateRegistry(root.c_str(), false, "standard"));
+    const auto all = Names(sftp::PuttyAdapter::EnumerateRegistry(root.c_str(), "standard"));
     CHECK_EQ(all.size(), size_t(4));
+    CHECK(Has(all, "my web"));
+    CHECK(Has(all, "old"));
 
     tConnectSettings s;
     sftp::SessionDependency dep;
@@ -506,6 +503,10 @@ TEST_CASE("registry sessions: listed by protocol, loaded, values read")
     CHECK_EQ(s.user, std::string("deploy"));
     tConnectSettings none;
     CHECK(!sftp::PuttyAdapter::LoadRegistrySession(root.c_str(), "nohost", &none, &dep));
+    tConnectSettings telnet;
+    CHECK(!sftp::PuttyAdapter::LoadRegistrySession(root.c_str(), "old", &telnet, &dep));
+    tConnectSettings noProtocol;
+    CHECK(sftp::PuttyAdapter::LoadRegistrySession(root.c_str(), "plain", &noProtocol, &dep));
     tConnectSettings tmpl;
     CHECK(sftp::PuttyAdapter::LoadTemplate(root.c_str(), "nohost", &tmpl, &dep));
 
@@ -515,8 +516,36 @@ TEST_CASE("registry sessions: listed by protocol, loaded, values read")
     CHECK(!sftp::PuttyAdapter::ReadRegistryValue(root.c_str(), "plain", "Password", value));
 
     cleanup.reset();
-    CHECK_EQ(int(sftp::PuttyAdapter::EnumerateRegistry(root.c_str(), true, "standard").status),
+    CHECK_EQ(int(sftp::PuttyAdapter::EnumerateRegistry(root.c_str(), "standard").status),
              int(sftp::EnumerationStatus::Unreachable));
+}
+
+TEST_CASE("putty: a .reg export lists SSH sessions only")
+{
+    TempDir dir("putty-reg");
+    const std::string reg = dir.File("putty.reg",
+        "Windows Registry Editor Version 5.00\r\n\r\n"
+        "[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\web]\r\n"
+        "\"HostName\"=\"web.example\"\r\n"
+        "\"Protocol\"=\"ssh\"\r\n"
+        "\"PortNumber\"=dword:000008ae\r\n\r\n"
+        "[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\old]\r\n"
+        "\"HostName\"=\"old.example\"\r\n"
+        "\"Protocol\"=\"telnet\"\r\n\r\n"
+        "[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\plain]\r\n"
+        "\"HostName\"=\"plain.example\"\r\n");
+    sftp::PuttyAdapter adapter;
+    const auto names = Names(adapter.EnumerateCustomPath(reg));
+    CHECK_EQ(names.size(), size_t(3));
+
+    Loaded web, old, plain;
+    Load(adapter, reg, "web", web);
+    CHECK(web.ok);
+    CHECK_EQ(web.settings.server, std::string("web.example:2222"));
+    Load(adapter, reg, "old", old);
+    CHECK(!old.ok);
+    Load(adapter, reg, "plain", plain);
+    CHECK(plain.ok);
 }
 
 TEST_CASE("kitty: a template needs neither host nor SSH")

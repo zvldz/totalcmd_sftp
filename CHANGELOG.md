@@ -349,6 +349,11 @@ side works; full operation of the extra build there is not guaranteed.
 
 ### Fixes
 
+- **`[PuTTY]` lists SSH sessions only.** Telnet, rlogin, raw and serial
+  sessions were listed too, and opening one tried SSH to its host. They
+  are left out now, from the registry and from a `.reg` export, as the
+  help already said; a session with no protocol saved is PuTTY's default,
+  SSH, and stays.
 - **`[KiTTY]` lists the sessions of an installed KiTTY too.** KiTTY keeps
   its sessions in the registry unless `kitty.ini` says `savemode=dir`, and
   only the session files of that mode were read, so a KiTTY set up the

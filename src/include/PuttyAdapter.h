@@ -59,12 +59,12 @@ public:
     }
 
     // The sessions under HKCU\`registryRoot`, "Default Settings" left out,
-    // each with `sourceOrigin`. With `sshOnly`, only those whose Protocol
-    // is ssh or not given. KiTTY's registry sessions have PuTTY's keys.
-    static EnumerationResult EnumerateRegistry(const char* registryRoot, bool sshOnly,
+    // each with `sourceOrigin`. KiTTY's registry sessions have PuTTY's keys.
+    static EnumerationResult EnumerateRegistry(const char* registryRoot,
                                                const std::string& sourceOrigin);
 
-    // LoadSettings for the registry session `name` under HKCU\`registryRoot`.
+    // LoadSettings for the registry session `name` under HKCU\`registryRoot`:
+    // false for one that is not SSH, as for one without a host.
     static bool LoadRegistrySession(const char* registryRoot, const std::string& name,
                                     pConnectSettings out, SessionDependency* dependency);
 
@@ -84,7 +84,8 @@ public:
 
 private:
     // LoadSettings and LoadTemplate: `registryRoot` is where the standard
-    // channel reads; `requireHost` refuses a session without a host.
+    // channel reads; `requireHost` refuses a session without a host or of
+    // a protocol other than SSH.
     static bool LoadSessionFields(const ExternalSessionEntry& entry, const char* registryRoot,
                                   bool requireHost, pConnectSettings out,
                                   SessionDependency* dependency);
