@@ -1184,6 +1184,16 @@ int wmain(int argc, wchar_t** argv)
         target = dir;
         const int failRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote false");
         Check(failRc == FS_EXEC_ERROR, "a command that fails is reported as an error");
+        if (mode == L"sftp-openssl") {
+            // The checksums above matched with sha256sum out of reach, so
+            // openssl made them: the plugin knows no third tool.
+            target = dir;
+            const int noSum = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote command -v sha256sum");
+            target = dir;
+            const int haveSsl = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote command -v openssl");
+            Check(noSum == FS_EXEC_ERROR && haveSsl == FS_EXEC_OK,
+                  "this user has openssl and no sha256sum");
+        }
     }
 
     {

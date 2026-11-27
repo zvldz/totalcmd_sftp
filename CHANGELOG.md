@@ -347,6 +347,13 @@ side works; full operation of the extra build there is not guaranteed.
   skipping would let Total Commander delete a source that never arrived.
   *From wesmar/sftp 10.3.0.0.*
 
+### Changes
+
+- **The bench checks the server checksums through openssl too.** A new
+  mode logs in as a user without `sha256sum`, as on FreeBSD before 14 or
+  macOS, so the hashes come from `openssl dgst`, the plugin's second
+  choice.
+
 ### Fixes
 
 - **`[PuTTY]` lists SSH sessions only.** Telnet, rlogin, raw and serial

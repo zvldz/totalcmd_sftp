@@ -29,8 +29,9 @@ fi
 # The bind mount comes with Windows permissions, which sshd's StrictModes
 # refuses, so the keys are copied with the modes it expects.
 # "noisy" prints a line from its .bashrc for every command, as a talkative
-# login script does.
-for u in tester noisy; do
+# login script does; "nosum" has every command but sha256sum, as a server
+# that hashes with openssl only (FreeBSD before 14, macOS).
+for u in tester noisy nosum; do
     install -d -m 700 -o $u -g $u /home/$u/.ssh
     if [ -f /keys/authorized_keys ]; then
         install -m 600 -o $u -g $u /keys/authorized_keys /home/$u/.ssh/authorized_keys

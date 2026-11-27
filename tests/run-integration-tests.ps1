@@ -24,7 +24,7 @@ Everything a run creates on the server lives in one directory under
 
 .PARAMETER Modes
 sftp, scp, scponly, shell, text, text-scp, text-scponly, scponly-noisy,
-scp-noisy, shell-noisy, nosub, nosub-bad, postcmd, key-utf8, key-cp1251,
+scp-noisy, shell-noisy, sftp-openssl, nosub, nosub-bad, postcmd, key-utf8, key-cp1251,
 classic-gate, secrets, magic, imports, pass-store, jump-key, jump-pass, jump-ref, socks5,
 socks5-auth, socks4, socks4a, http-proxy, http-auth, ipv6, hostkey, netfail,
 php, php74 (default: all).
@@ -32,6 +32,8 @@ php, php74 (default: all).
   *-noisy    SCP-only, SCP beside SFTP and the shell transfer as a user whose
              .bashrc prints a line for every command, ahead of what the command
              itself prints
+  sftp-openssl  SFTP as a user without sha256sum: the server checksums come
+             from openssl
   nosub      SFTP through sftpservercommand; the server is restarted
              mid-run and the session has to reconnect through the command
   nosub-bad  a wrong sftpservercommand: fails, and without hanging
@@ -72,7 +74,7 @@ php, php74 (default: all).
 #>
 param(
     [ValidateSet('x64', 'x86', 'both')] [string]$Arch = 'both',
-    [string[]]$Modes = @('sftp', 'scp', 'scponly', 'shell', 'text', 'text-scp', 'text-scponly', 'scponly-noisy', 'scp-noisy', 'shell-noisy', 'nosub', 'nosub-bad', 'postcmd', 'key-utf8', 'key-cp1251', 'classic-gate', 'secrets', 'magic', 'imports', 'pass-store', 'jump-key', 'jump-pass', 'jump-ref', 'socks5', 'socks5-auth', 'socks4', 'socks4a', 'http-proxy', 'http-auth', 'ipv6', 'hostkey', 'netfail', 'php', 'php74'),
+    [string[]]$Modes = @('sftp', 'scp', 'scponly', 'shell', 'text', 'text-scp', 'text-scponly', 'scponly-noisy', 'scp-noisy', 'shell-noisy', 'sftp-openssl', 'nosub', 'nosub-bad', 'postcmd', 'key-utf8', 'key-cp1251', 'classic-gate', 'secrets', 'magic', 'imports', 'pass-store', 'jump-key', 'jump-pass', 'jump-ref', 'socks5', 'socks5-auth', 'socks4', 'socks4a', 'http-proxy', 'http-auth', 'ipv6', 'hostkey', 'netfail', 'php', 'php74'),
     [string]$RemoteBase = '/tmp',
     [switch]$VerboseLog
 )
@@ -86,7 +88,7 @@ $KeyFileUtf8 = Join-Path $Bench 'keys\id_ed25519_utf8'
 $KeyFileCp1251 = Join-Path $Bench 'keys\id_ed25519_cp1251'
 
 $Modes = @($Modes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$knownModes = 'sftp', 'scp', 'scponly', 'shell', 'text', 'text-scp', 'text-scponly', 'scponly-noisy', 'scp-noisy', 'shell-noisy', 'nosub', 'nosub-bad', 'postcmd', 'key-utf8', 'key-cp1251', 'classic-gate', 'secrets', 'magic', 'imports', 'pass-store', 'jump-key', 'jump-pass', 'jump-ref', 'socks5', 'socks5-auth', 'socks4', 'socks4a', 'http-proxy', 'http-auth', 'ipv6', 'hostkey', 'netfail', 'php', 'php74'
+$knownModes = 'sftp', 'scp', 'scponly', 'shell', 'text', 'text-scp', 'text-scponly', 'scponly-noisy', 'scp-noisy', 'shell-noisy', 'sftp-openssl', 'nosub', 'nosub-bad', 'postcmd', 'key-utf8', 'key-cp1251', 'classic-gate', 'secrets', 'magic', 'imports', 'pass-store', 'jump-key', 'jump-pass', 'jump-ref', 'socks5', 'socks5-auth', 'socks4', 'socks4a', 'http-proxy', 'http-auth', 'ipv6', 'hostkey', 'netfail', 'php', 'php74'
 foreach ($m in $Modes) { if ($m -notin $knownModes) { throw "Unknown mode '$m'. Known: $($knownModes -join ', ')" } }
 
 # ---------------------------------------------------------------------------
@@ -148,6 +150,8 @@ $overrides = @{
                          user = 'noisy'; server = '127.0.0.1:2226' }
     'shell-noisy'   = @{ scpfordata = '1'; scponly = '1'; shelltransfer = '1'; shelltransferforce = '1'; unixlinebreaks = '0'
                          user = 'noisy' }
+    'sftp-openssl'  = @{ scpfordata = '0'; scponly = '0'; shelltransfer = '0'; shelltransferforce = '0'; unixlinebreaks = '0'
+                         user = 'nosum' }
     'nosub-bad'    = @{ scpfordata = '0'; scponly = '0'; shelltransfer = '0'; shelltransferforce = '0'; unixlinebreaks = '0'
                         server = '127.0.0.1:2223'; sftpservercommand = '/nonexistent/sftp-server' }
     postcmd        = @{ scpfordata = '0'; scponly = '0'; shelltransfer = '0'; shelltransferforce = '0'; unixlinebreaks = '0'
