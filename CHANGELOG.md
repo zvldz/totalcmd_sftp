@@ -349,6 +349,13 @@ side works; full operation of the extra build there is not guaranteed.
 
 ### Changes
 
+- **No path of the build machine in the plugin.** OpenSSL and libssh2 are
+  built with `/pathmap`, so their source file names read
+  `thirdparty\...`, and OpenSSL's built-in configuration folders are its
+  Windows defaults under `C:\Program Files`, which only an administrator
+  can write to; neither is read. OpenSSL keeps its debug info in the
+  library (`/Z7`), so the 32-bit plugin's symbol file has OpenSSL's
+  functions too, as the 64-bit one had.
 - **The bench checks the server checksums through openssl too.** A new
   mode logs in as a user without `sha256sum`, as on FreeBSD before 14 or
   macOS, so the hashes come from `openssl dgst`, the plugin's second

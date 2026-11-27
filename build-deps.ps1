@@ -54,6 +54,21 @@ $libDestDir       = Join-Path $projectRoot 'src\lib'
 $includeDestDir   = Join-Path $projectRoot 'src\include\libssh2'
 $vswhereDir       = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
 
+# __FILE__ in OpenSSL's and libssh2's sources (assertions, error records)
+# names the source tree; /pathmap writes it as `thirdparty\...`, so the
+# libraries, and the plugin built from them, carry no path of this machine.
+# cl takes /pathmap only with /experimental:deterministic. The flag goes into
+# OpenSSL's makefile unquoted: a tree under a path with a space keeps its
+# absolute paths instead.
+$pathMap = if ($thirdparty -match '\s') { $null }
+           else { "/experimental:deterministic /pathmap:$thirdparty=thirdparty" }
+# OPENSSLDIR and MODULESDIR are compiled in as well. The library reads
+# neither (no-autoload-config, no-module), so they are OpenSSL's own Windows
+# defaults, folders only an administrator can write to; the files are
+# installed through DESTDIR into the folder of this build instead.
+$opensslPrefix    = 'C:\Program Files\OpenSSL'
+$opensslDir       = 'C:\Program Files\Common Files\SSL'
+
 # Pinned version sanity (must match .gitmodules / submodule SHAs)
 $expectedOpensslTag = 'openssl-3.5.9'
 $expectedLibssh2Tag = 'libssh2-1.11.1'
@@ -353,6 +368,21 @@ exit /b 0
     New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
     $vcArch  = if ($Arch -eq 'x64') { 'VC-WIN64A' } else { 'VC-WIN32' }
+
+    # OpenSSL's VC targets write the library's debug info into one
+    # ossl_static.pdb, under the same name for x64 and x86. Targets of our
+    # own, inheriting theirs, build with /Z7 instead: the debug info stays in
+    # each object, so libcrypto_<arch>.lib carries its own, as libssh2's does,
+    # and sftpplug.pdb gets OpenSSL's symbols for both architectures.
+    $targetsConf = Join-Path $buildRoot 'sftpplug-openssl.conf'
+    New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
+    $libCflags = 'sub { my $f = join(" ", @_); $f =~ s{/Zi /Fdossl_static\.pdb}{/Z7}; $f }'
+    Set-Content -LiteralPath $targetsConf -Encoding ascii -Value @"
+my %targets = (
+    "sftpplug-VC-WIN64A" => { inherit_from => [ "VC-WIN64A" ], lib_cflags => $libCflags },
+    "sftpplug-VC-WIN32"  => { inherit_from => [ "VC-WIN32" ],  lib_cflags => $libCflags },
+);
+"@
     # OpenSSL 3.x needs NASM for both x64 and x86 assembly. Without it Configure
     # aborts with "Failure! build file wasn't produced. NASM not found".
     # NOTE: $nasmDir is referenced by the cmd here-string at the bottom of this
@@ -372,12 +402,10 @@ exit /b 0
     #   /guard:cf      : Control Flow Guard in the objects, as in the plugin's
     #                    own code; without it the plugin's CFG stops at them
     $configureArgs = @(
-        $vcArch
+        "`"--config=$targetsConf`""
+        "sftpplug-$vcArch"
         '/MT'
         '/guard:cf'
-        # /FS serializes PDB writes inside cl.exe so parallel jom workers can
-        # share the single ossl_static.pdb without "C1041" PDB-locking errors.
-        '/FS'
         'no-shared'
         'no-tests'
         'no-docs'
@@ -411,9 +439,16 @@ exit /b 0
         'no-slh-dsa', 'no-sm2', 'no-sm3', 'no-sm4', 'no-srp', 'no-srtp'
         'no-ssl-trace', 'no-ts', 'no-ui-console', 'no-whirlpool'
         'no-winstore', 'no-zlib', 'no-zstd'
-        "--prefix=$OutDir"
-        "--openssldir=$OutDir\ssl"
-    ) -join ' '
+        "`"--prefix=$opensslPrefix`""
+        "`"--openssldir=$opensslDir`""
+    )
+    if ($pathMap) { $configureArgs += $pathMap }
+    $configureArgs = $configureArgs -join ' '
+
+    # DESTDIR takes the drive off the prefix: the files land in
+    # <stage>\Program Files\OpenSSL and move to $OutDir from there.
+    $stage = "$OutDir-stage"
+    if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 
     # Each line below is a separate cmd statement; an early failure stops the
     # batch via 'if errorlevel 1 exit /b'. $vswhereDir is added to PATH so that
@@ -423,10 +458,10 @@ exit /b 0
     if ($jomExe) {
         $cores      = [Environment]::ProcessorCount
         $buildCmd   = "`"$jomExe`" -j $cores build_libs"
-        $installCmd = "`"$jomExe`" -j $cores install_dev"
+        $installCmd = "`"$jomExe`" -j $cores install_dev `"DESTDIR=$stage`""
     } else {
         $buildCmd   = 'nmake -nologo build_libs'
-        $installCmd = 'nmake -nologo install_dev'
+        $installCmd = "nmake -nologo install_dev `"DESTDIR=$stage`""
     }
 
     $body = @"
@@ -438,6 +473,8 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 $buildCmd
 if errorlevel 1 exit /b 1
+rem install_dev copies ossl_static.pdb whatever the flags; with /Z7 there is none
+type nul > ossl_static.pdb
 $installCmd
 if errorlevel 1 exit /b 1
 popd
@@ -445,6 +482,12 @@ exit /b 0
 "@
 
     Invoke-CmdScript -Body $body -Description "OpenSSL ${Arch}: Configure + build + install"
+
+    $staged = Join-Path $stage ($opensslPrefix.Substring(3))
+    if (-not (Test-Path $staged)) { throw "OpenSSL $Arch installed, but not at $staged" }
+    Get-ChildItem -LiteralPath $staged | Move-Item -Destination $OutDir
+    Remove-Item -Recurse -Force $stage
+    Remove-Item -Force (Join-Path $OutDir 'lib\ossl_static.pdb') -ErrorAction SilentlyContinue
 
     # Verify install layout matches what libssh2 (and our copy step) expects.
     $crypto = Join-Path $OutDir 'lib\libcrypto.lib'
@@ -502,7 +545,7 @@ function Build-Libssh2 {
         # files leak /MD CRT imports (LNK2001 __imp_difftime64 / __imp_rewind).
         '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW'
         '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'
-        '-DCMAKE_C_FLAGS_RELEASE=/MT /O2 /Ob2 /DNDEBUG /Z7 /guard:cf'
+        "-DCMAKE_C_FLAGS_RELEASE=/MT /O2 /Ob2 /DNDEBUG /Z7 /guard:cf $pathMap".TrimEnd()
         '-DCRYPTO_BACKEND=OpenSSL'
         '-DBUILD_SHARED_LIBS=OFF'
         '-DBUILD_EXAMPLES=OFF'
@@ -558,15 +601,14 @@ Write-Section 'Install into src/'
 if (-not (Test-Path $libDestDir))     { New-Item -ItemType Directory -Path $libDestDir -Force | Out-Null }
 if (-not (Test-Path $includeDestDir)) { New-Item -ItemType Directory -Path $includeDestDir -Force | Out-Null }
 
-# OpenSSL libcrypto -> src/lib/libcrypto_<arch>.lib
-# Also copy ossl_static.pdb so the plugin linker can pull OpenSSL debug
-# symbols into sftpplug.pdb (used by DbgHelp at crash time).
+# OpenSSL libcrypto -> src/lib/libcrypto_<arch>.lib, its debug info inside
+# (/Z7), which the plugin's linker puts into sftpplug.pdb (DbgHelp at crash
+# time). An ossl_static.pdb from an older build would be taken for the x86
+# library's and fail the link.
 if (-not $SkipOpenSSL) {
+    $stalePdb = Join-Path $libDestDir 'ossl_static.pdb'
+    if (Test-Path $stalePdb) { Remove-Item -Force $stalePdb }
     Copy-IfDifferent (Join-Path $opensslOutX64 'lib\libcrypto.lib') (Join-Path $libDestDir 'libcrypto_x64.lib')
-    $opensslPdbX64 = Join-Path $opensslOutX64 'lib\ossl_static.pdb'
-    if (Test-Path $opensslPdbX64) {
-        Copy-IfDifferent $opensslPdbX64 (Join-Path $libDestDir 'ossl_static.pdb')
-    }
     if (-not $X64Only) {
         Copy-IfDifferent (Join-Path $opensslOutX86 'lib\libcrypto.lib') (Join-Path $libDestDir 'libcrypto_x86.lib')
     }
