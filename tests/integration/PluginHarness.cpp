@@ -285,10 +285,69 @@ void ServeBadPort(unsigned short port, bool closeAtOnce)
 int g_passed = 0;
 int g_failed = 0;
 
+// The plugin's debug log (DebugLog=1 in the bench's INI), shared by every
+// run of the bench. The mark is where it ended at the last check, so what
+// follows it is what the plugin logged for the current one.
+std::wstring PluginLogPath()
+{
+    wchar_t dir[MAX_PATH + 1] = {};
+    const DWORD n = GetTempPathW(MAX_PATH + 1, dir);
+    if (n == 0 || n > MAX_PATH)
+        return {};
+    return std::wstring(dir) + L"sftpplug-plugin_harness.log";
+}
+
+long long g_logMark = 0;
+
+long long PluginLogSize()
+{
+    WIN32_FILE_ATTRIBUTE_DATA fa{};
+    if (!GetFileAttributesExW(PluginLogPath().c_str(), GetFileExInfoStandard, &fa))
+        return 0;
+    return (static_cast<long long>(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow;
+}
+
+void MarkPluginLog()
+{
+    g_logMark = PluginLogSize();
+}
+
+// The last lines the plugin logged since the mark. A log that is shorter
+// than the mark has been moved to .old past its size limit and is read from
+// its start.
+void PrintPluginLogSinceMark()
+{
+    const size_t kMaxLines = 40;
+    std::ifstream in(PluginLogPath(), std::ios::binary);
+    if (!in)
+        return;
+    const long long size = PluginLogSize();
+    in.seekg(size < g_logMark ? 0 : g_logMark);
+    std::vector<std::string> lines;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        lines.push_back(line);
+    }
+    if (lines.empty()) {
+        std::printf("      (nothing in the plugin's log)\n");
+        return;
+    }
+    const size_t from = lines.size() > kMaxLines ? lines.size() - kMaxLines : 0;
+    if (from)
+        std::printf("      ... %zu earlier lines of the plugin's log\n", from);
+    for (size_t i = from; i < lines.size(); ++i)
+        std::printf("      | %s\n", lines[i].c_str());
+}
+
 bool Check(bool ok, const std::string& what)
 {
     std::printf("  %s %s\n", ok ? "ok  " : "FAIL", what.c_str());
     (ok ? g_passed : g_failed)++;
+    if (!ok)
+        PrintPluginLogSinceMark();
+    MarkPluginLog();
     return ok;
 }
 
@@ -433,6 +492,7 @@ int wmain(int argc, wchar_t** argv)
     if (!remoteBase.empty() && remoteBase.back() == L'\\')
         remoteBase.pop_back();
 
+    MarkPluginLog();
     if (!g_plugin.Load(pluginPath.c_str()))
         return 2;
     g_plugin.InitW(1, OnProgress, OnLog, OnRequest);
