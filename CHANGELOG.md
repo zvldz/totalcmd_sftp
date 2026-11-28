@@ -360,6 +360,9 @@ side works; full operation of the extra build there is not guaranteed.
   mode logs in as a user without `sha256sum`, as on FreeBSD before 14 or
   macOS, so the hashes come from `openssl dgst`, the plugin's second
   choice.
+- **The plugin builds at warning level 4.** The code compiles clean at
+  `/W4`, and `tests\check-warnings.ps1`, run by hand, builds every variant
+  with each warning an error.
 
 ### Fixes
 

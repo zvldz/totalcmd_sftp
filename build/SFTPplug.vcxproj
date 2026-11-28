@@ -80,7 +80,7 @@
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <ConformanceMode>true</ConformanceMode>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <WarningLevel>Level3</WarningLevel>
+      <WarningLevel>Level4</WarningLevel>
       <DisableSpecificWarnings>4018;4201;4244;4267;4834;26812;26451</DisableSpecificWarnings>
       <AdditionalOptions>/Zc:gotoScope- /Zc:strictStrings- /Brepro %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
@@ -109,7 +109,7 @@
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <ConformanceMode>true</ConformanceMode>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <WarningLevel>Level3</WarningLevel>
+      <WarningLevel>Level4</WarningLevel>
       <DisableSpecificWarnings>4018;4201;4244;4267;4834;26812;26451</DisableSpecificWarnings>
       <AdditionalOptions>/Zc:gotoScope- /Zc:strictStrings- /Brepro %(AdditionalOptions)</AdditionalOptions>
       <Optimization>MaxSpeed</Optimization>
@@ -147,6 +147,13 @@
       <MinimumRequiredVersion>6.00</MinimumRequiredVersion>
       <AdditionalDependencies>libssh2_x86.lib;libcrypto_x86.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+  </ItemDefinitionGroup>
+  <!-- SftpStrict=1: the warnings check (tests\check-warnings.ps1) builds
+       with every warning an error. -->
+  <ItemDefinitionGroup Condition="'$(SftpStrict)'=='1'">
+    <ClCompile>
+      <TreatWarningAsError>true</TreatWarningAsError>
+    </ClCompile>
   </ItemDefinitionGroup>
   <!-- Source Files -->
   <ItemGroup>
