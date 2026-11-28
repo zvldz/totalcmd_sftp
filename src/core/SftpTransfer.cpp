@@ -707,6 +707,14 @@ int SftpUploadFileW(pConnectSettings cs, LPCWSTR LocalName, LPCWSTR RemoteName,
             if (w > 0) {
                 written += static_cast<size_t>(w);
                 lastProgress = std::chrono::steady_clock::now();
+                // A block takes seconds on a slow link; the bar moves with
+                // each part the server accepts, counted in original bytes.
+                const int64_t partSent = sent + static_cast<int64_t>(read) *
+                    static_cast<int64_t>(written) / static_cast<int64_t>(toWrite);
+                if (UpdatePercentBar(cs, GetPercent(partSent, filesize), LocalName, RemoteName)) {
+                    ret = SFTP_ABORT;
+                    break;
+                }
             } else if (w == LIBSSH2_ERROR_EAGAIN) {
                 if (useScp) {
                     const auto now = std::chrono::steady_clock::now();

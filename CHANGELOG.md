@@ -363,6 +363,11 @@ side works; full operation of the extra build there is not guaranteed.
 
 ### Fixes
 
+- **The upload bar moves on a slow link.** An SFTP or SCP upload sends
+  the file in blocks of about a megabyte and moved the bar only after each
+  block, so a smaller file on a slow link stood at 0 % until it was done,
+  and Cancel waited for the block too. The bar now follows every part the
+  server accepts.
 - **`[PuTTY]` lists SSH sessions only.** Telnet, rlogin, raw and serial
   sessions were listed too, and opening one tried SSH to its host. They
   are left out now, from the registry and from a `.reg` export, as the
