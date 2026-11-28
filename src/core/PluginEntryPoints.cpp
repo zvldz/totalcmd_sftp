@@ -1124,8 +1124,8 @@ void WINAPI FsSetDefaultParams(FsDefaultParamStruct * dps)
                     // Unknown name — treat as a custom .lng filename stem.
                     // E.g. Language=fin  loads  language\fin.lng  without a LANGID mapping.
                     std::string code;
-                    for (const wchar_t* p = langOverride.data(); *p; ++p)
-                        code += static_cast<char>(towlower(*p));
+                    for (const wchar_t* c = langOverride.data(); *c; ++c)
+                        code += static_cast<char>(towlower(*c));
                     LngLoadByCode(code.c_str(), hinst);
                 }
             }
@@ -1307,7 +1307,7 @@ int WINAPI FsContentGetSupportedField(int FieldIndex, char* FieldName, char* Uni
     });
 }
 
-int WINAPI FsContentGetValueW(WCHAR* FileName, int FieldIndex, int UnitIndex, void* FieldValue, int maxlen, int flags)
+int WINAPI FsContentGetValueW(WCHAR* FileName, int FieldIndex, int /*UnitIndex*/, void* FieldValue, int maxlen, int /*flags*/)
 {
     sftp::DllExceptionBarrier _barrier;
     return sftp::dll_invoke(_barrier, ft_fileerror, [&]() -> int {
@@ -1381,7 +1381,7 @@ int WINAPI FsContentGetValue(char* FileName, int FieldIndex, int UnitIndex, void
     });
 }
 
-int WINAPI FsContentGetSupportedFieldFlags(int FieldIndex)
+int WINAPI FsContentGetSupportedFieldFlags(int /*FieldIndex*/)
 {
     return 0;
 }

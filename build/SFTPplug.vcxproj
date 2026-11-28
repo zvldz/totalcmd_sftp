@@ -81,7 +81,7 @@
       <ConformanceMode>true</ConformanceMode>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <WarningLevel>Level3</WarningLevel>
-      <DisableSpecificWarnings>4018;4244;4267;4834;26812;26451</DisableSpecificWarnings>
+      <DisableSpecificWarnings>4018;4201;4244;4267;4834;26812;26451</DisableSpecificWarnings>
       <AdditionalOptions>/Zc:gotoScope- /Zc:strictStrings- /Brepro %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <ResourceCompile>
@@ -110,7 +110,7 @@
       <ConformanceMode>true</ConformanceMode>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <WarningLevel>Level3</WarningLevel>
-      <DisableSpecificWarnings>4018;4244;4267;4834;26812;26451</DisableSpecificWarnings>
+      <DisableSpecificWarnings>4018;4201;4244;4267;4834;26812;26451</DisableSpecificWarnings>
       <AdditionalOptions>/Zc:gotoScope- /Zc:strictStrings- /Brepro %(AdditionalOptions)</AdditionalOptions>
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>

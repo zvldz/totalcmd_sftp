@@ -515,7 +515,7 @@ static std::optional<int> TryImportSessionFromUpload(
             // without one the proxy asks for it on connect, which is why
             // the user name has to survive the trip.
             if (!CopyIniSectionAcrossFiles("proxy", LocalName, dest.c_str(), inifilename, false) ||
-                IniGetInt(dest.c_str(), "proxytype", 0, inifilename) != proxytype) {
+                static_cast<int>(IniGetInt(dest.c_str(), "proxytype", 0, inifilename)) != proxytype) {
                 IniWriteString(dest.c_str(), nullptr, nullptr, inifilename);
                 IniWriteString(display.c_str(), nullptr, nullptr, inifilename);
                 return abortWithMessage(IDS_SIMPORT_ERR_WRITE);
@@ -525,7 +525,7 @@ static std::optional<int> TryImportSessionFromUpload(
         }
         // The copied section still holds the number from the other file.
         IniWriteString(display.c_str(), "proxynr", std::to_string(localNr).c_str(), inifilename);
-        if (IniGetInt(display.c_str(), "proxynr", 0, inifilename) != localNr) {
+        if (static_cast<int>(IniGetInt(display.c_str(), "proxynr", 0, inifilename)) != localNr) {
             IniWriteString(display.c_str(), nullptr, nullptr, inifilename);
             return abortWithMessage(IDS_SIMPORT_ERR_WRITE);
         }
@@ -720,7 +720,7 @@ static int MaterialiseVirtualSession(const std::string& sourceId,
         if (proxynr > 0)
             IniWriteString(newDisplay.c_str(), "proxynr",
                            std::to_string(proxynr).c_str(), inifilename);
-        if (proxynr <= 0 || IniGetInt(newDisplay.c_str(), "proxynr", 0, inifilename) != proxynr) {
+        if (proxynr <= 0 || static_cast<int>(IniGetInt(newDisplay.c_str(), "proxynr", 0, inifilename)) != proxynr) {
             IniWriteString(newDisplay.c_str(), nullptr, nullptr, inifilename);
             ShowPluginMessage(IDS_SIMPORT_ERR_WRITE, "", IDS_SIMPORT_TITLE,
                               "SFTP plugin - session import");
@@ -2785,7 +2785,7 @@ BOOL WINAPI FsSetAttr(LPCSTR RemoteName, int NewAttr)
     });
 }
 
-BOOL WINAPI FsSetTimeW(LPCWSTR RemoteName, LPFILETIME CreationTime, LPFILETIME LastAccessTime, LPFILETIME LastWriteTime)
+BOOL WINAPI FsSetTimeW(LPCWSTR RemoteName, LPFILETIME /*CreationTime*/, LPFILETIME /*LastAccessTime*/, LPFILETIME LastWriteTime)
 {
     sftp::DllExceptionBarrier _barrier;
     return sftp::dll_invoke(_barrier, FALSE, [&]() -> BOOL {

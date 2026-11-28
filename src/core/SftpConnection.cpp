@@ -920,12 +920,12 @@ int SftpConnect(pConnectSettings ConnectSettings)
     return SFTP_OK;
 }
 
-void SftpGetServerBasePathW(LPCWSTR DisplayName, LPWSTR RelativePath, size_t maxlen, LPCSTR inifilename)
+void SftpGetServerBasePathW(LPCWSTR DisplayName, LPWSTR RelativePath, size_t maxlen, LPCSTR iniPath)
 {
     std::array<char, MAX_PATH> displayNameA{};
     std::array<char, MAX_PATH> server{};
     wilcopy(displayNameA.data(), DisplayName, displayNameA.size() - 1);
-    IniGetString(displayNameA.data(), "server", "", server.data(), server.size() - 1, inifilename);
+    IniGetString(displayNameA.data(), "server", "", server.data(), server.size() - 1, iniPath);
     // LAN Pair and PHP Agent: base path is always root. A PHP Agent server is
     // a URL whose path names the script, not a start folder.
     if (_strnicmp(server.data(), "lanpair://", 10) == 0 ||
@@ -949,11 +949,11 @@ void SftpGetServerBasePathW(LPCWSTR DisplayName, LPWSTR RelativePath, size_t max
 int codepagelist[kCodepageListCount] = {-1, -2, 0, 1, 2, 1250, 1251, 1252, 1253, 1254, 1255, 1256, 1257, 1258,
                                         936, 950, 932, 949, 874, 437, 850, 20866, -3, -4};
 
-bool SftpConfigureServer(LPCSTR DisplayName, LPCSTR inifilename)
+bool SftpConfigureServer(LPCSTR DisplayName, LPCSTR iniPath)
 {
     tConnectSettings ConnectSettings{};
     ConnectSettings.dialogforconnection = false;
-    return ShowConnectDialog(&ConnectSettings, DisplayName, inifilename);
+    return ShowConnectDialog(&ConnectSettings, DisplayName, iniPath);
 }
 
 int SftpCloseConnection(pConnectSettings ConnectSettings)

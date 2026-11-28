@@ -758,7 +758,7 @@ static void RefreshLanPeerCombo(HWND hWnd, ConnectDialogContext* dlgCtx, const s
 }
 
 #if SFTP_EXTRA
-static void EnsureLanDiscoveryRunning(HWND hWnd, ConnectDialogContext* dlgCtx, pConnectSettings s)
+static void EnsureLanDiscoveryRunning(HWND hWnd, ConnectDialogContext* dlgCtx, pConnectSettings /*s*/)
 {
     if (!dlgCtx || dlgCtx->lanDiscoveryRunning) {
         return;
@@ -2103,7 +2103,7 @@ bool DeleteProxy(int proxynrtodelete, LPCSTR ServerToSkip, LPCSTR iniFileName, L
     // a record that no longer exists, which reads as "no proxy" and connects
     // straight to the host, so it is cleared where it can be seen.
     if (ServerToSkip && ServerToSkip[0] &&
-        IniGetInt(ServerToSkip, "proxynr", 0, iniFileName) == proxynrtodelete)
+        static_cast<int>(IniGetInt(ServerToSkip, "proxynr", 0, iniFileName)) == proxynrtodelete)
     {
         IniWriteString(ServerToSkip, "proxynr", "0", iniFileName);
     }
@@ -3251,7 +3251,7 @@ void ConnectionDialog::OnConnectToChanged()
     serverfieldchangedbyuser = true;
 }
 
-bool ShowConnectDialog(pConnectSettings ConnectSettings, LPCSTR DisplayName, LPCSTR inifilename)
+bool ShowConnectDialog(pConnectSettings ConnectSettings, LPCSTR DisplayName, LPCSTR iniPath)
 {
     // Guards the connection dialog's shared state. A background transfer
     // asking for the proxy password must not hold it: the main thread's
@@ -3259,7 +3259,7 @@ bool ShowConnectDialog(pConnectSettings ConnectSettings, LPCSTR DisplayName, LPC
     std::unique_lock<std::mutex> lock(g_connectDialogMutex);
     // Ensure this UI thread uses language selected in Total Commander.
     ApplyConfiguredUiLanguageForCurrentThread();
-    LoadServerSettings(DisplayName, ConnectSettings, inifilename);
+    LoadServerSettings(DisplayName, ConnectSettings, iniPath);
 
     if (ConnectSettings->dialogforconnection && !ConnectSettings->server.empty()) {
         lock.unlock();
@@ -3288,7 +3288,7 @@ bool ShowConnectDialog(pConnectSettings ConnectSettings, LPCSTR DisplayName, LPC
         ConnectDialogContext dlgCtx;
         dlgCtx.connectResults = ConnectSettings;
         dlgCtx.displayName = DisplayName;
-        dlgCtx.iniFileName = inifilename;
+        dlgCtx.iniFileName = iniPath;
         return (IDOK == ShowLocalizedDialogBoxParam(IDD_CONNECTION, GetActiveWindow(), ConnectDlgProc, (LPARAM)&dlgCtx));
     }
 }
@@ -3297,7 +3297,7 @@ bool ShowConnectDialog(pConnectSettings ConnectSettings, LPCSTR DisplayName, LPC
 #define HWND_MESSAGE ((HWND)(-3))
 #endif
 
-pConnectSettings SftpConnectToServer(LPCSTR DisplayName, LPCSTR inifilename,
+pConnectSettings SftpConnectToServer(LPCSTR DisplayName, LPCSTR iniPath,
                                      LPCSTR overridepass, LPCSTR loggingAliasName,
                                      const RuntimeSecrets* inherited)
 {
@@ -3308,7 +3308,7 @@ pConnectSettings SftpConnectToServer(LPCSTR DisplayName, LPCSTR inifilename,
     ConnectSettings.saveonlyprofile = false;
 
     // Get connection settings here
-    if (ShowConnectDialog(&ConnectSettings, DisplayName, inifilename)) {
+    if (ShowConnectDialog(&ConnectSettings, DisplayName, iniPath)) {
         if (ConnectSettings.saveonlyprofile) {
             return nullptr;  // unique_ptr destructor releases feedback
         }

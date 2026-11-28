@@ -418,7 +418,7 @@ static bool ValidatePublicKeyFileIfPresent(
 }
 
 
-int SftpAuthPageantOn(const SshAuthTarget& target, LPCSTR progressbuf, int progress, int * ploop, SYSTICKS * plasttime, int * auth_pw)
+int SftpAuthPageantOn(const SshAuthTarget& target, LPCSTR progressbuf, int progress, int * ploop, SYSTICKS * plasttime, int * /*auth_pw*/)
 {
     std::array<char, 1024> buf{};
     struct libssh2_agent_publickey * identity = nullptr;
@@ -517,7 +517,7 @@ int SftpAuthPageant(pConnectSettings ConnectSettings, LPCSTR progressbuf, int pr
     return SftpAuthPageantOn(target, progressbuf, progress, ploop, plasttime, auth_pw);
 }
 
-int SftpAuthPubKeyOn(const SshAuthTarget& target, LPCSTR progressbuf, int progress, int * ploop, SYSTICKS * plasttime, int * auth_pw, AuthFailureUi onFailure)
+int SftpAuthPubKeyOn(const SshAuthTarget& target, LPCSTR /*progressbuf*/, int progress, int * ploop, SYSTICKS * plasttime, int * auth_pw, AuthFailureUi onFailure)
 {
     // Both secrets are dereferenced throughout; a caller that leaves either
     // unset fails here instead of faulting further in.
