@@ -371,6 +371,10 @@ side works; full operation of the extra build there is not guaranteed.
   block, so a smaller file on a slow link stood at 0 % until it was done,
   and Cancel waited for the block too. The bar now follows every part the
   server accepts.
+- **The help checks a PHP Agent install the way that shows the answer.**
+  It said to open `?op=PROBE` and look for HTTP 503, but PROBE answers 200
+  whether a password is set or not. It now opens `?op=LIST`: 401 means
+  ready, 503 means the uploaded `sftp.php` has no password.
 - **`[PuTTY]` lists SSH sessions only.** Telnet, rlogin, raw and serial
   sessions were listed too, and opening one tried SSH to its host. They
   are left out now, from the registry and from a `.reg` export, as the

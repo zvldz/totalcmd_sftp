@@ -75,14 +75,13 @@
 <h3>Step 4 — Verify the endpoint</h3>
 
 <p>Before connecting, verify the script is reachable and correctly configured. Open this URL in your browser:</p>
-<pre>https://example.com/sftp.php?op=PROBE</pre>
+<pre>https://example.com/sftp.php?op=LIST</pre>
 
-<p>Expected responses:</p>
+<p>Not <code>?op=PROBE</code>: it answers 200 whether a password is configured or not. Expected responses:</p>
 <table border="1" cellpadding="5" cellspacing="0">
   <tr><th>Response</th><th>Meaning</th></tr>
-  <tr><td>HTTP 200 with JSON containing <code>"ok":true</code></td><td>All good — proceed to connect</td></tr>
-  <tr><td>HTTP 401 Unauthorized</td><td>Script is running but waiting for auth — this is also OK (plugin will authenticate)</td></tr>
-  <tr><td>HTTP 503 Service Unavailable</td><td>PSK not configured — you uploaded the wrong file (without hash). Repeat from Step 2.</td></tr>
+  <tr><td>HTTP 401 with <code>AUTH_REQUIRED</code></td><td>All good — the script runs and wants a signed request; proceed to connect</td></tr>
+  <tr><td>HTTP 503 with <code>AGENT_NOT_CONFIGURED</code></td><td>PSK not configured — you uploaded the wrong file (without hash). Repeat from Step 2.</td></tr>
   <tr><td>HTTP 404 Not Found</td><td>Wrong URL or file not uploaded yet</td></tr>
   <tr><td>PHP error page</td><td>PHP version too old (&lt;7.4) or required extension disabled on server</td></tr>
 </table>
