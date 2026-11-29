@@ -1,821 +1,312 @@
 # Secure FTP Plugin for Total Commander
 
-**Version 10.0.2.x** — Modern C++20 SFTP/SCP/PHP/LAN plugin for Total Commander x64 and x86.
+SFTP/SCP plugin for Total Commander x64 and x86, in C++20. Based on the
+original SFTP plugin by Christian Ghisler and on the C++ rewrite by Marek
+Wesolowski ([kvc.pl](https://kvc.pl)) that this fork continues.
 
-Complete C-to-C++ rewrite of the original SFTP plugin by Christian Ghisler. Core transport, authentication, and session modules were re-engineered from scratch with a compatibility-first execution model, interface-driven backend abstraction, and hardened security primitives. The plugin selects the optimal transfer path at runtime — native SFTP, native SCP, shell chunk transfer via `cat`/`base64`, PHP Agent over HTTP, or direct LAN Pair — depending on server constraints and deployment topology.
+The plugin picks the transfer path the server allows: SFTP, SCP, or a shell
+transfer through `cat` / `base64`; the extra build adds PHP Agent over HTTP
+and LAN Pair between two Windows computers.
+
+- What changed in each version: [CHANGELOG.md](CHANGELOG.md)
+- How to use it: the help page in the package (`SFTPplug-help.html`, the
+  dialog's Help button)
+- How PHP Agent and LAN Pair work: [docs/PHP-AGENT.md](docs/PHP-AGENT.md),
+  [docs/LAN-PAIR.md](docs/LAN-PAIR.md)
 
 ---
 
-## Table of Contents
+## Contents
 
-- [Feature Overview](#feature-overview)
-- [Transfer Protocols](#transfer-protocols)
-- [Authentication System](#authentication-system)
-- [Security and Password Storage](#security-and-password-storage)
-- [Connection Management](#connection-management)
-- [LAN Pair Transport](#lan-pair-transport)
-- [PHP Agent and PHP Shell](#php-agent-and-php-shell)
-  - [Command History](#command-history)
-- [Remote File Operations](#remote-file-operations)
-- [Build System](#build-system)
-- [System Requirements](#system-requirements)
-- [Packaging and Installation](#packaging-and-installation)
-- [PHP Agent Deployment](#php-agent-deployment)
+- [Transfer modes](#transfer-modes)
+- [Authentication](#authentication)
+- [Passwords and security](#passwords-and-security)
+- [Sessions](#sessions)
 - [Localization](#localization)
-- [Roadmap](#roadmap)
+- [Packages and installation](#packages-and-installation)
+- [System requirements](#system-requirements)
+- [Building and tests](#building-and-tests)
 
 ---
 
-## Feature Overview
+## Transfer modes
 
-### Transfer Protocols
+| Mode | Build | Description |
+|------|-------|-------------|
+| **SFTP** | both | The default. Resume on interrupted downloads and uploads. |
+| **SCP** | both | Without the SFTP subsystem; faster on many servers. |
+| **Shell transfer** | both | `cat` / `base64` over a hidden shell channel, for servers that block both SFTP and `scp`. |
+| **Jump host** | both | Through a bastion over `direct-tcpip`, no external `ssh.exe`. |
+| **PHP Agent / PHP Shell** | extra | One `sftp.php` on a web server, every request signed. See [docs/PHP-AGENT.md](docs/PHP-AGENT.md). |
+| **LAN Pair** | extra | Windows to Windows on the local network: SPAKE2 handshake, AES-256-GCM. See [docs/LAN-PAIR.md](docs/LAN-PAIR.md). |
 
-| Protocol | Description |
-|----------|-------------|
-| **SFTP** | Primary transport. Full subsystem support, streaming transfers, resume on interrupted downloads and uploads. |
-| **SCP (native)** | Faster than SFTP on many servers. Includes >2 GB file detection via 64-bit server check. |
-| **Shell Fallback** | `cat` / `base64` chunk pipeline for servers blocking SFTP subsystem and `scp`. Operates over a hidden interactive SSH channel. |
-| **Jump Host (ProxyJump)** | Bastion-routed SSH via `direct-tcpip` tunneling. No external `ssh.exe` required. |
-| **PHP Agent (HTTP)** | Standalone HTTP transfer mode backed by a single `sftp.php` file. Supports hosts with no SSH account or blocked subsystem. Directory uploads and batch file downloads transferred as a single TAR stream (opt-in via `php_tar` checkbox). TAR transfers replace thousands of individual HTTP requests with one POST/GET. |
-| **PHP Shell (HTTP)** | Pseudo-terminal over HTTP via `SHELL_EXEC` in `sftp.php`. Persistent command history (Up/Down arrows, 128-entry ring buffer) stored in `%APPDATA%\GHISLER\shell_history.txt`. Maintains working-directory context across requests. |
-| **LAN Pair** | Direct Windows-to-Windows pairing mode. PAIR3 handshake (SPAKE2, AES-256-GCM), LAN2 file-transfer command protocol, UDP broadcast peer discovery. |
+### SFTP
 
-### Authentication Methods
+libssh2's SFTP subsystem. A download resumes from the size of the local
+partial file; an upload reads the remote size with `fstat` and continues
+from there, and is refused when the size is not reported or is larger than
+the local file. A text-mode transfer is never resumed; it starts over.
+
+### SCP
+
+The SCP wire protocol without the SFTP subsystem. Files over 2 GB: the
+plugin checks `file $(which scp)` for a 64-bit binary and falls back to a
+shell transfer when SCP cannot carry the size.
+
+### Shell transfer (cat / base64)
+
+A hidden interactive shell: a PTY with echo off, then `exec /bin/sh` and
+`stty -echo`. Every command is wrapped in begin/end markers with a random
+part, and its exit status decides success.
+
+- **Upload:** 1024-byte chunks, each base64-encoded and sent as
+  `printf '%s' '<chunk>' | base64 -d >> 'file'` (the first with `>`); 48 KB
+  per command when a six-byte test shows the shell decodes multi-line base64.
+  The final size is checked with `wc -c`.
+- **Download:** `base64 'file' | fold -w 76`, decoded as it streams.
+- **Resume:** byte-exact — `tail -c +N` for downloads, append from the remote
+  `wc -c` size for uploads. On an SCP-only session a resume uses raw `cat` /
+  `tail -c +N` / `cat >>` over an exec channel and switches to base64 when
+  the raw stream fails.
+
+Names are single-quoted; a command that would carry a control character is
+not sent. Listings use `ls -la` with `LC_ALL=C`, `TZ=UTC0` and, for GNU
+`ls`, `QUOTING_STYLE=escape`.
+
+### Jump host
+
+The plugin connects and authenticates to the bastion (PPK, Pageant,
+keyboard-interactive included), then opens a `direct-tcpip` channel to the
+target. A saved session can serve as the jump host (`jumpsessionref=<name>`):
+it is resolved at connect time, so editing it reaches every session that
+points at it. Chained or cyclic references are refused. The jump host is
+reached directly, so a session that has both a proxy and a jump host is
+refused rather than connected past the proxy.
+
+### Checksums on the server
+
+Total Commander's Synchronize directories "by content" gets SHA-256 hashes
+from the server instead of downloading the files: `sha256sum`, or
+`openssl dgst -sha256` where it is missing. Not in the shell-only mode, PHP
+Agent or LAN Pair.
+
+### Also
+
+- IPv4 and IPv6.
+- UTF-8 names detected through the remote `locale`; codepages otherwise.
+- CRLF/LF conversion in text mode.
+- Background transfers (TC `BG_DOWNLOAD` / `BG_UPLOAD`).
+
+---
+
+## Authentication
 
 | Method | Notes |
 |--------|-------|
-| **Password** | Standard password auth. |
-| **Keyboard-Interactive** | Includes automated password-change-request handling. |
-| **PEM / OpenSSH** | Traditional private key formats, passed directly to libssh2. |
-| **PPK v2 / v3 (native)** | Built-in PuTTY key file parser. No external tools. OpenSSL: Argon2d/i/id, AES-256-CBC, HMAC. |
-| **Pageant** | SSH Agent integration. Auto-launch from `pageant.lnk` in the plugin directory. |
-| **Fallback chain** | Automatic progression: Pageant → key file → keyboard-interactive → password. Password goes before keyboard-interactive when the server's method list (asked only when no password or key is stored) offers it and a password is known. A one-time-code prompt (`PASSCODE`, OTP, token) is never answered with the stored password. |
+| **Password** | |
+| **Keyboard-interactive** | Handles a password-change request. A one-time-code prompt (`PASSCODE`, OTP, token) is never answered with the stored password. |
+| **PEM / OpenSSH keys** | Passed to libssh2 as they are. The public key is derived from the private one when none is given. |
+| **PuTTY PPK v2 / v3** | Converted in memory, no `puttygen`. |
+| **Pageant** | Started from a `pageant.lnk` beside the plugin when it is not running. |
 
-### Security Primitives
+Order: Pageant → key file → keyboard-interactive → password. Password goes
+before keyboard-interactive when the server offers it and a password is
+known. A key file that is missing or a PPK that does not decode fails at
+once, before any network attempt.
 
-- TC Master Password integration via `CryptProc` API with `!` sentinel (default for new passwords).
-- Windows DPAPI (`CryptProtectData`) for password storage at the Windows account level.
-- `SecureZeroMemory` on decrypted password buffers after use, and on a connection's passwords and passphrases (session, proxy, jump host) when it is freed.
-- LAN Pair: pair key by PBKDF2-HMAC-SHA256 (120,000 iterations), SPAKE2 P-256 handshake (RFC 9382), AES-256-GCM with per-direction keys and frame numbers.
-- DPAPI-protected LAN Pair pair keys (user scope), stored per peer pair once the peer has proved the same key.
-- `DllExceptionBarrier` — C++ exception firewall at every exported entry point; prevents any exception from crossing the ABI boundary into Total Commander (which would cause an immediate host crash).
-- Legacy XOR passwords: read-only backward compatibility, never written for new profiles.
+A password and a key passphrase can share the field as
+`"password","passphrase"`; the passphrase never goes to the server.
 
-### Additional Capabilities
+### PPK v2 / v3
 
-- **Folder-organised sessions** — group saved sessions into folders that appear in the plugin root listing. Folders are implicit (a folder exists while at least one session lives under it), so there is no extra setup step. F7 inside a folder creates a session there; F6 renames or moves a session across folders; F6 on a folder bulk-renames every session in it and keeps jump-host references intact. Backwards compatible with flat session profiles.
-- Session import from PuTTY and WinSCP Windows Registry.
-- Session import from PuTTY Portable: select the PuTTY Portable folder — the plugin finds `putty.reg` automatically (recursive search up to 4 levels deep).
-- Session import from KiTTY Portable: select the KiTTYPortable root — the plugin finds the `Sessions` folder automatically (recursive search up to 4 levels deep); individual session files, only SSH sessions imported; stored passwords are automatically decrypted and saved to the plugin profile (DPAPI-protected).
-- Proxy support: HTTP CONNECT, SOCKS4, SOCKS4a, SOCKS5 (with or without credentials).
-- Dual-stack IPv4/IPv6 (`getaddrinfo`, `AF_INET6`).
-- Host key fingerprint verification with first-connection warning and change alert.
-- Remote checksum calculation without downloading: MD5, SHA1, SHA256, SHA512.
-- Automatic UTF-8 filename detection via remote `locale` command.
-- Automatic CRLF/LF conversion on text-mode transfers.
-- Symlink tracking including `~` home directory shortcut protection.
-- External `.lng` file localization — **15 languages** (EN/PL/RU/DE/FR/ES/IT/CS/HU/NL/PT-BR/RO/SK/UK/JA/ZH-CN) — dynamic dialog translation at runtime, auto-detected from TC `wincmd.ini`, language-aware control layout (`ArrangeInlineRow`)
-- Dual-architecture distribution: x64 (`SFTPplug.wfx64`) and x86 (`SFTPplug.wfx`) in a single ZIP.
-- Offline help — a single page opened in your browser from the dialog's Help button.
-- Background transfer support (TC `BG_DOWNLOAD` / `BG_UPLOAD` flags).
+A PuTTY key becomes an unencrypted PKCS#8 PEM in wiped-on-free memory for
+`libssh2_userauth_publickey_frommemory`; nothing decrypted is written to
+disk.
 
----
-
-## Transfer Protocols
-
-### SFTP (Primary)
-
-Full SFTP subsystem support via libssh2. Streaming reads and writes with configurable chunk sizes. Resume: a download continues from the size of the local partial file; an upload reads the remote size with `fstat` (`LIBSSH2_SFTP_ATTR_SIZE`) and continues from there, and is refused when the size is not reported or is larger than the local file. A text-mode transfer is never resumed; it starts over.
-
-### SCP (Native)
-
-Handles the SCP wire protocol without the SFTP subsystem. Faster than SFTP on many servers due to lower protocol overhead.
-
-**>2 GB file support:**
-
-| Step | Implementation |
+| Part | Implementation |
 |------|---------------|
-| Server architecture check | Remote `file $(which scp)` to detect 64-bit binary |
-| Transfer mode | Automatic adjustment for large files |
-| Fallback | Shell transfer if SCP limit is detected at runtime |
-
-Requires libssh2 ≥ 1.7.0 for 64-bit size field support.
-
-### Shell Fallback (cat / Base64)
-
-For servers where the SFTP subsystem is blocked and `scp` is unavailable. Uses a hidden interactive SSH shell channel: a PTY opened with echo off, then `exec /bin/sh` and `stty -echo`. Every command is wrapped in begin/end markers with a random part, and its exit status decides success.
-
-**Upload:** Split data into 1024-byte chunks → base64-encode → send via `printf '%s' '<chunk>' | base64 -d >> 'file'` (the first chunk uses `>`). For larger files, when a six-byte test shows the shell decodes multi-line base64, 48 KB per command. The final remote size is checked with `wc -c`.
-
-**Download:** `base64 'file' | fold -w 76` (macOS `base64` writes a single line otherwise). Incremental decode (streaming, no full-file buffering).
-
-**Resume:** byte-exact — `tail -c +N` for downloads, append from the remote `wc -c` size for uploads (refused when that size is unknown or larger than the local file). Each chunk is encoded on its own, so no 3-byte alignment is needed. On an SCP-only session without forced shell transfer, a resume uses raw `cat` / `tail -c +N` / `cat >>` over an exec channel and switches to base64 when the raw stream fails.
-
-Names are single-quoted (`ShellQuoteSingle`); a command for the interactive shell that would contain a control character is not sent. Listings use `ls -la` with `LC_ALL=C`, `TZ=UTC0` and, for GNU `ls`, `QUOTING_STYLE=escape`.
-
-The base64 encoder is built in, with no external dependency.
-
-### Jump Host (ProxyJump)
-
-Connects and authenticates to the bastion host, then opens a `direct-tcpip` channel to the final target. The full auth sequence (including PPK, Pageant, keyboard-interactive) runs on the jump host before the tunnel is established. No external `ssh.exe` binary involved.
-
-**Pick existing session as jump host.** Next to the "Jump..." button on the F7 connection dialog there is a session-picker dropdown. Selecting an already-saved session uses its connection parameters (host, port, user, password, keys, agent) as the jump host — no need to retype them. The reference is stored as `jumpsessionref=<name>` in `sftpplug.ini` and resolved at connect time, so editing the referenced session propagates to every session that points at it (OpenSSH `ProxyJump` style). While a reference is active, the "Jump..." button shows the referenced session's settings read-only; pick `(manual)` to configure a jump host in this session instead. Self-reference (picking the session being edited) is blocked at the UI level; chained or cyclic jump configurations are refused at connect time with a clear error. The jump host is reached directly, so a session with both a proxy and a jump host, or a jump reference to a session that goes through a proxy, is refused rather than connected past the proxy.
-
-### Remote Checksums
-
-File integrity verification directly on the server:
-
-| Algorithm | Shell commands tried |
-|-----------|---------------------|
-| MD5 | `md5sum` / `md5 -q` |
-| SHA1 | `sha1sum` / `sha1 -q` |
-| SHA256 | `sha256sum` / `shasum -a 256` |
-| SHA512 | `sha512sum` / `shasum -a 512` |
-
----
-
-## Authentication System
-
-### Method Selection and Fallback
-
-Fail-fast local validation before any network auth attempt:
-
-| Condition | Behavior |
-|-----------|----------|
-| `privkeyfile` not set | Immediate local error — no fallback stall |
-| Explicit `pubkeyfile` missing from disk | Immediate local error |
-| Invalid PPK format | Precise error with MAC/KDF diagnostics |
-
-This eliminates the minute-long UI freeze caused by impossible auth attempts in the original plugin.
-
-### Native PPK v2 / v3 Decoder
-
-Converts PuTTY Private Key files to an unencrypted PKCS#8 PEM in memory for libssh2 — no external tools, no `puttygen.exe`, nothing decrypted written to disk.
-
-**PPK v3 specification coverage:**
-
-| Component | Implementation |
-|-----------|---------------|
-| KDF | Argon2d / Argon2i / Argon2id — OpenSSL `EVP_KDF`; memory, passes and lanes capped |
+| KDF (v3) | Argon2d / Argon2i / Argon2id through OpenSSL `EVP_KDF`; memory, passes and lanes capped |
 | Encryption | AES-256-CBC |
-| MAC | HMAC-SHA-256 over `(algorithm ‖ encryption ‖ comment ‖ public_blob ‖ private_blob_plain)`, checked for unencrypted keys too |
-| MAC key source | Argon2 output bytes 48–79 (encrypted keys); empty string (unencrypted keys) |
-| Key check | The key is rebuilt through OpenSSL, passes its pairwise check and must match the public blob |
-| Output | PKCS#8 PEM in wiped-on-free memory, passed to `libssh2_userauth_publickey_frommemory` |
+| MAC (v3) | HMAC-SHA-256 over algorithm, encryption, comment, public blob and plain private blob; checked for unencrypted keys too |
+| v2 | SHA-1 key derivation, HMAC-SHA-1 |
+| Key check | Rebuilt through OpenSSL, pairwise check, must match the public blob |
 
-**PPK v2** uses SHA-1-based key derivation and HMAC-SHA-1 over the decrypted private blob, also handled natively.
-
-### Pageant Integration
-
-Connects via named pipe to the running Pageant agent. If Pageant is not running and `pageant.lnk` exists in the plugin directory, the plugin launches it automatically before retrying agent auth.
+RSA, ECDSA (P-256, P-384, P-521) and Ed25519 keys.
 
 ---
 
-## Security and Password Storage
+## Passwords and security
 
-### Storage Modes
-
-| Mode | INI format | Description |
+| Mode | INI value | Description |
 |------|-----------|-------------|
-| TC Master Password | `password=!` | Delegated to TC `CryptProc` API |
-| DPAPI | `password=dpapi:<base64>` | `CryptProtectData`, user-account scope |
-| Explicit plaintext | `password=plain:<text>` | Never written to `sftpplug.ini`; read when typed in by hand. Session files copied out of the plugin carry passwords this way |
-| Legacy XOR | `<decimal triplets>` | Read-only; written in 2000s versions |
+| TC master password | `password=!` | Kept by TC's password manager (`CryptProc`); the default for new passwords |
+| DPAPI | `password=dpapi:<base64>` | `CryptProtectData`, Windows user scope |
+| Plain text | `password=plain:<text>` | Never written by the plugin; read when typed in by hand. Session files copied out of the plugin carry passwords this way |
+| Legacy XOR | `<decimal triplets>` | Read only, from old versions |
 
-The jump host's password (`jumppassword`) and a proxy's password (`proxypassword`) are stored the same ways; in TC's password manager they are kept as `<session>$$jump` and `proxy$$pass` / `proxyN$$pass`. A session file dropped onto the plugin puts its passwords into the password manager (TC asks for the master password or offers to create one); a `!` in a foreign file brings no password.
+The jump host's (`jumppassword`) and a proxy's (`proxypassword`) passwords
+are stored the same ways; in TC's password manager they are
+`<session>$$jump` and `proxy$$pass` / `proxyN$$pass`. A session file dropped
+onto the plugin puts its passwords into the password manager; a `!` in a
+foreign file brings no password.
 
-### DPAPI Implementation
+Decrypted passwords and a connection's passwords and passphrases are wiped
+with `SecureZeroMemory` after use.
 
-After decryption, the plaintext buffer is `SecureZeroMemory`-zeroed before `LocalFree`. Base64 encoding/decoding uses Windows `CryptBinaryToStringA` / `CryptStringToBinaryA`.
-
-### A failure in the plugin does not take Total Commander with it
+Host keys: the SHA256 fingerprint (as OpenSSH prints it) is stored per
+server; a stored MD5 still matches and is rewritten as SHA256. The first
+connection asks, a changed key warns.
 
 Every call Total Commander makes into the plugin is wrapped, so a fault
-inside it cannot reach TC's own code. You get a message describing what
-went wrong, and Total Commander keeps running.
-
-### Legacy XOR
-
-The XOR key is hardcoded because:
-1. XOR is obfuscation, not encryption — moving it would not improve security.
-2. It is never used for writing new passwords.
-3. Backward compatibility requires the same key to remain stable indefinitely.
-
-Documented explicitly in source to prevent well-meaning refactors that would break existing user profiles.
+inside it does not take TC down: you get a message and TC keeps running.
 
 ---
 
-## Connection Management
+## Sessions
 
-### Proxy Support
+- **Folders.** A `/` in the session name puts it in a folder
+  (`[home/raspi]`). F7 inside a folder creates a session there; F6 renames
+  or moves a session or a whole folder; jump-host references follow.
+- **`[Active Sessions]`** appears while something is connected: F8 on a
+  session disconnects it, `[Disconnect All]` closes all.
+- **F3 / F4 / F5 on a saved session** give its settings as an INI snippet;
+  Alt+Enter edits them.
+- **Proxy:** HTTP CONNECT (basic auth), SOCKS4, SOCKS4a, SOCKS5 (with or
+  without credentials).
 
-| Type | Auth |
-|------|------|
-| HTTP CONNECT | Basic (username:password) |
-| SOCKS4 | None |
-| SOCKS4a | None |
-| SOCKS5 | None / username-password |
+### Import
 
+Sessions from other programs appear in `[Imports]` in the plugin root, one
+subfolder per source. `Enter` connects with the source's settings and writes
+nothing; `F5` copies a session into `sftpplug.ini` (`Ctrl+A` first for a
+whole source). `[Refresh]` re-reads a source; `[Add custom location...]` and
+`[Manage custom locations]` handle portable installs.
 
-
-### Session Import
-
-Sessions from other programs appear in an `[Imports]` folder in the plugin root, one subfolder per source. One adapter per source implements `IExternalSessionSource`; the enumerated lists are cached next to `sftpplug.ini` so they are available immediately at startup.
-
-| Source | Auto-detected location | Custom location accepts |
-|--------|------------------------|-------------------------|
+| Source | Found at | Custom location |
+|--------|----------|-----------------|
 | SecureCRT | `%APPDATA%\VanDyke\Config\Sessions\` | Any SecureCRT session tree |
 | PuTTY | `HKCU\Software\SimonTatham\PuTTY\Sessions` | A `putty.reg` export |
 | WinSCP | `HKCU\Software\Martin Prikryl\WinSCP 2\Sessions` | A portable `WinSCP.ini` |
 | FileZilla | `%APPDATA%\FileZilla\sitemanager.xml` | Any `sitemanager.xml` |
-| KiTTY | The registry (`HKCU\Software\9bis.com\KiTTY\Sessions`, KiTTY's default), and session files in `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%` under `KiTTY\Sessions\`, or the path behind the `.kitty` file association | The `Sessions\` folder or the install root |
-| OpenSSH | `%USERPROFILE%\.ssh\config` | Any OpenSSH client config file |
-| SuperPuTTY | `Sessions.XML` in the folder `%USERPROFILE%\SuperPuTTY.settings` names, else `Documents\SuperPuTTY\`; the rest of a session from the PuTTY (or KiTTY) session it loads; collections in local files followed | A `Sessions.XML` |
-
-**Behaviour:**
-- `Enter` connects using the settings read from the source; nothing is written to the plugin's own configuration
-- `F5` materialises the session into `sftpplug.ini` as a regular saved entry — `Ctrl+A` first to take a whole source at once
-- `[Refresh]` re-reads one source; `[Add custom location...]` and `[Manage custom locations]` handle portable installs
-- Only sessions the plugin can serve are listed — non-SSH protocols, WinSCP workspaces and `Default Settings` templates are filtered out
-- Folder hierarchies from the source are preserved as nested panel folders
-- Passwords: imported for KiTTY, for FileZilla sites using base64 storage and for a SuperPuTTY `-pw` argument; PuTTY keeps none on disk; WinSCP and SecureCRT are left for the interactive prompt. An imported password is read from the source at connect time and kept in memory only — the import cache stores just a "has password" mark; `F5` into the own list puts it into TC's password manager
-- SSH agent comes from `TryAgent` (PuTTY, KiTTY, WinSCP; on unless turned off there), not from `AgentFwd`
-- Key files carry over with environment variables resolved; `.ppk` v2/v3/ed25519 are converted natively
-- An HTTP/SOCKS proxy comes along on `F5`; a jump host or tunnel becomes the session's jump host. A session whose proxy or jump route the plugin cannot reproduce (a proxy command, a chained jump, an OpenSSH `ProxyJump`/`ProxyCommand` inside a `Match` block it cannot evaluate) is refused rather than connected directly. OpenSSH `Match all` / `Match host` blocks apply like `Host`
-
-### Host Key Verification
-
-SHA256 fingerprint (`SHA256:…`, as OpenSSH prints it) stored in INI per server; a stored MD5 still matches and is rewritten as SHA256. First connection prompts acceptance. Changed key raises an explicit warning dialog. Both behaviors use the `IUserFeedback` interface so they work correctly in background transfer mode.
-
----
-
-## LAN Pair Transport
-
-*Extra build only.*
-
-Direct Windows-to-Windows file transfer without SSH. Uses a custom application-layer protocol stack over TCP/UDP on the local network.
-
-### Discovery (UDP Broadcast)
-
-A background thread broadcasts peer announcements and collects incoming ones.
-
-| Parameter | Default |
-|-----------|---------|
-| UDP broadcast port | 45845 |
-| TCP pairing port | 45846 |
-| Broadcast interval | 2000 ms |
-| App tag | `KVCPAIR/1` |
-
-`PeerAnnouncement` fields: `peerId`, `hostName`, `displayName`, `ip`, `tcpPort`, `role` (`Donor` / `Receiver` / `Dual`), `lastSeen`.
-
-### PAIR3 Handshake and Encrypted Channel
-
-Both computers are given the same pairing password. Each turns it into the
-pair key, `PBKDF2-HMAC-SHA256(password, salt, 120 000 iterations, 32 bytes)`
-with the salt derived from the two peer ids, and neither ever sends it:
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Receiver (client)
-    participant S as Donor (LAN Pair server)
-    Note over C,S: UDP 45845: both announce themselves every 2 s, the client learns the server's address
-    Note over C,S: each side holds the pair key: from the password, or from DPAPI after an earlier session
-    C->>S: TCP 45846 · PAIR3 HELLO clientId role
-    S->>C: PAIR3 SHARE serverId name role pB
-    Note over C: pA = x·G + w·M<br/>K = x·(pB − w·N), keys from the transcript
-    C->>S: PAIR3 CONFIRM pA cA
-    Note over S: cA checked in constant time<br/>wrong: 1 s delay, PAIR3 FAIL bad-auth
-    S->>C: PAIR3 OK cB
-    Note over C,S: cB checked · the proven pair key is stored with DPAPI on both sides
-    rect rgba(46, 160, 67, 0.15)
-    Note over C,S: AES-256-GCM from here on · own key and IV prefix per direction · numbered frames
-    C->>S: LAN2 HELLO
-    S->>C: LAN2 READY
-    C->>S: ROOTS · LIST · GET · PUT · MKDIR · DEL · REN
-    S->>C: OK + listing lines or file bytes
-    end
-```
-
-On the wire, before the encryption starts:
-
-```
-Client → Server:  PAIR3 HELLO   <clientId> <role>
-Server → Client:  PAIR3 SHARE   <serverId> <displayName> <role> <pB>
-Client → Server:  PAIR3 CONFIRM <pA> <cA>
-Server → Client:  PAIR3 OK      <cB>            or  PAIR3 FAIL <reason>
-```
-
-`pA`, `pB`, `cA` and `cB` are SPAKE2 (RFC 9382, suite
-SPAKE2-P256-SHA256-HKDF-HMAC; the client is A, the server B), with the pair
-key, through HKDF and reduced modulo the group order, as the password scalar.
-Someone who records the exchange learns nothing to test passwords against
-offline; someone who joins it gets one guess per connection, and a wrong
-proof costs a second. The implementation is checked against the RFC's test
-vector.
-
-From then on every byte goes in AES-256-GCM frames: a 4-byte length (in the
-additional data), the ciphertext, a 16-byte tag. Each direction has its own key
-and IV prefix from `HKDF(Ke, salt = Hash(TT))`, and the IV carries a frame
-counter, so a frame that is altered, replayed, dropped or reordered ends the
-connection. A plugin older than 10.3.1 gets `PAIR1 FAIL upgrade-required` - both
-computers need 10.3.
-
-Pairing requires the password. After a successful handshake each side stores
-the pair key, and later sessions may leave the password empty.
-
-### LAN Pair Roles
-
-| Role | INI value | Behavior |
-|------|-----------|----------|
-| **Donor** | `lanpairrole=2` | Starts the local LAN Pair file server; waits for incoming Receiver connections; refuses to initiate outgoing connections. Use on the machine whose files will be accessed remotely. |
-| **Receiver** | `lanpairrole=1` | Does not start a local file server; connects as client to the Donor. Use on the machine that will browse and transfer files. |
-| **Auto** | `lanpairrole=0` | Starts the local file server and shows a guided 60-second pairing wizard. |
-
-In the **Auto** wizard: **Yes** = connect immediately to the discovered peer (this machine acts as Receiver/client); **No** = stay as server/Donor; **Cancel** = stop server.
-
-### TrustedInstaller Access
-
-When the **Trusted Installer** checkbox (`lanparti=1`) is enabled:
-
-- **As Donor (server):** incoming connections are served under TrustedInstaller impersonation — the remote Receiver can read, write, delete, and rename files owned by TrustedInstaller on this machine (e.g. files in `C:\Windows\`, Windows Update caches, `WindowsApps`).
-- **As Receiver (client):** file transfers on this machine run under TI impersonation — allows downloading to TI-protected local directories and uploading from TI-protected local paths.
-
-Impersonation is per-connection (server) or per-transfer (client) and is always reverted after use. Requires `SeDebugPrivilege` (elevated TC). The TrustedInstaller service is started automatically if not already running.
-
-### DPAPI Pair Key Storage
-
-Pair keys are held as DPAPI blobs in `%APPDATA%\GHISLER\sftpplug.secrets`, named `lanpair_trust_srv_<serverPeerId>__<clientPeerId>` and `lanpair_trust_cli_...`, one per peer pair and direction. They are saved for the Windows user account: other accounts on the machine cannot read them. The handshake runs as the user, so the TrustedInstaller context never needs them. A key is stored only after the peer has proved it holds the same one; a blob that no longer decrypts is deleted, and the next connection made with the password stores the key again.
-
-### LAN2 Command Protocol
-
-After the handshake the same connection, encrypted with AES-256-GCM, runs the LAN2 command protocol for file operations:
-
-```
-Frame header: magic=0x4B564350 ("KVCP"), version=1, PairCommandType, reserved, payloadSize
-```
-
-`PairCommandType` values: `Handshake`, `ListRoots`, `ListDirectory`, `StartSend`, `StartReceive`, `DataChunk`, `Ack`, `Error`.
-
-`LanPairSession` public API:
-
-Session timeout configurable via `setTimeoutMin(int minutes)`. When a non-zero timeout is set, every `cmd()` call checks elapsed time via `std::chrono::steady_clock` and closes the session automatically when the limit is reached. All methods are `noexcept`.
-
----
-
-## PHP Agent and PHP Shell
-
-*Extra build only.*
-
-### PHP Agent (HTTP)
-
-Single-file `sftp.php` deployed on the web server. The plugin communicates via WinHTTP (`winhttp.lib`), sending chunked `multipart/form-data` for uploads and receiving raw bytes for downloads.
-
-Operations supported: `PROBE`, `LIST`, `GET`, `PUT`, `MKDIR`, `REMOVE`, `RENAME`, `CHMOD`, `STAT`, `TAR_STREAM`, `TAR_EXTRACT`, `TAR_PACK`, `SHELL_EXEC`.
-
-#### Signed requests (TCSFTP-HMAC-V2)
-
-The password never leaves the computer. `PROBE`, the only unsigned request,
-gives the salt and the server's clock; every other request carries an
-HMAC-SHA256 signature over its method, operation, every parameter, the hash
-of its body, the time and a single-use nonce. A body is staged and checked
-against its signed hash before the agent uses any of it.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant P as Plugin
-    participant A as sftp.php
-    P->>A: GET ?op=PROBE (unsigned)
-    A-->>P: agent version · auth scheme · salt · Date header
-    Note over P: key = SHA-256(salt + ":" + password)<br/>clock offset taken from Date
-    rect rgba(31, 111, 235, 0.12)
-    Note over P,A: every other request
-    P->>A: method · op · parameters · body<br/>X-SFTP-TS · X-SFTP-NONCE · X-SFTP-CONTENT-SHA256<br/>X-SFTP-SIGNATURE-V2 = HMAC-SHA256(key, canonical request)
-    Note over A: time inside the window?<br/>nonce not seen before?<br/>signature matches?<br/>staged body matches its hash?
-    alt every check passes
-        A-->>P: the result: listing, file bytes, status
-    else any check fails
-        A-->>P: 401 · AUTH_REQUIRED · BAD_SIGNATURE · NONCE_REPLAY · TIMESTAMP_EXPIRED · BAD_CONTENT_HASH
-    end
-    end
-```
-
-The agent keeps only the salted hash (`AGENT_PSK_SALT`, `AGENT_PSK_SHA256`)
-or reads the password from the `TC_SFTP_AGENT_PSK` environment variable;
-either way it derives the same key.
-
-#### TAR Streaming — Upload (TAR_EXTRACT) and Batch Download (TAR_PACK)
-
-When the `php_tar` checkbox is enabled in the connection profile, all directory copies and batch file transfers use a single TAR HTTP round-trip instead of individual `PUT`/`GET` requests. This eliminates per-request overhead — critical on shared hosting (OVH, home.pl) where even small files cost full HTTP round-trip latency.
-
-**Upload (TAR_EXTRACT)**
-
-TC's `FsStatusInfo` `PUT_MULTI` / `PUT_MULTI_THREAD` session is used to collect all files. The plugin runs a first pass to compute the exact total size, then streams the complete POSIX ustar TAR in a single WinHTTP POST to `?op=TAR_EXTRACT`. The server script extracts files on-the-fly via a streaming parser (`tar_extract_stream`) — no temporary files created on the server. `Content-Length` is sent as a 64-bit header value (no 4 GB overflow). Regular `.tar` file uploads without `php_tar` enabled are unaffected.
-
-**Batch Download (TAR_PACK)**
-
-When TC signals a multi-file download (`FsStatusInfo GET_MULTI` / `GET_MULTI_THREAD`), each `FsGetFileW` call is intercepted and the remote path queued into `TarDownloadSession`. When the batch ends, a single POST to `?op=TAR_PACK` is sent with all remote paths (newline-separated). The server streams the ustar TAR directly to `php://output` with no buffering — no 504 Gateway Timeout even for large archives. The plugin parses the TAR stream on the fly, writing files as each entry arrives.
-
-Both directions support **GNU LongLink** (`././@LongLink`, typeflag `L`) for paths longer than 99 characters. Files exceeding 8 589 934 591 bytes (POSIX ustar limit) are skipped cleanly without corrupting the rest of the archive.
-
-`AgentUrl` struct parsed from connection profile: `secure` (HTTPS), `host`, `port`, `object` path.
-
-### PHP Shell (HTTP)
-
-Uses the same `sftp.php` endpoint but routes commands through `SHELL_EXEC`. Maintains working-directory awareness across requests. Provides a pseudo-terminal experience for operational tasks on hosts with no SSH access.
-
-#### Command History
-
-The shell console maintains a **persistent** command history that survives session restarts and plugin reloads.
-
-**Navigation**
-
-| Key | Action |
-|-----|--------|
-| `↑` Up arrow | Recall previous command |
-| `↓` Down arrow | Move forward through history (↓ after reaching the end clears the input line) |
-
-**Storage location**
-
-```
-%APPDATA%\GHISLER\shell_history.txt
-```
-
-This is the same directory Total Commander uses for its own configuration, keeping all related data in one place. The file is a plain UTF-8 text file, one command per line, and can be opened or inspected in any text editor.
-
-**Capacity — ring buffer**
-
-The file holds a maximum of **128 entries**. When the 129th command is added, the oldest entry is dropped from the top. The file is always rewritten in full on every addition — at 128 short lines this is a negligible I/O cost and eliminates any possibility of stale data from a partial write.
-
-**Duplicate suppression**
-
-Consecutive identical commands are not added to history (equivalent to bash `HISTCONTROL=ignoredups`). Running the same command twice in a row records it only once.
-
-**Clearing history**
-
-History can be cleared from inside the shell console without leaving it:
-
-```bash
-history -c
-```
-
-or equivalently:
-
-```bash
-clear history
-```
-
-Both commands erase all entries from memory **and** delete `shell_history.txt` from disk immediately. The cursor resets to an empty state. This is equivalent to `history -c` in bash and is the recommended way to clear sensitive command traces (e.g. after typing a password inline).
-
-> **Note:** `exit` and `logout` close the console window but do **not** clear history — existing entries are preserved for the next session.
-
-**Power-loss and crash safety**
-
-Each write uses an atomic two-step pattern:
-
-1. The new content is written to a temporary file (`shell_history.txt.tmp`) in the same directory.
-2. `MoveFileExA` with `MOVEFILE_REPLACE_EXISTING` renames the temp file over the real file.
-
-On NTFS, a rename within the same volume is a single metadata operation. If power is lost or the process is killed between steps 1 and 2, the previous `shell_history.txt` remains intact — it is never truncated or partially overwritten. The worst-case outcome is a leftover `.tmp` file containing the most recent history, which can be renamed manually if needed.
-
-### PHP Agent Deployment
-
-> **Critical:** `sftp.php` and the plugin are a matched pair — after
-> updating the plugin, upload the `sftp.php` that came with it, or
-> transfers relying on newer operations will fail against the old script.
->
-> **Also:** the `sftp.php` in the release package ships with **no password configured**. Uploading it before saving a session in the plugin will result in HTTP 503 on every connection attempt. Always follow the order below.
-
-**Step 1 — Configure and save the session in Total Commander**
-
-Open the plugin connection dialog (Net → Connect). Fill in:
-
-| Field | Value |
-|-------|-------|
-| **Connect to** | Full URL to `sftp.php` on your server, e.g. `https://example.com/sftp.php` |
-| **Transfer mode** | `PHP Agent (HTTP)` (or `PHP Shell (HTTP)`) |
-| **Password** | Your chosen shared secret |
-| **Session name** | Any label, e.g. `My Hosting` |
-
-Click **Save**. The plugin writes a salted SHA-256 hash (`AGENT_PSK_SALT` + `AGENT_PSK_SHA256`) into its local copy of `sftp.php`. The password itself is never stored in the file.
-
-**Step 2 — Upload the modified `sftp.php`**
-
-Copy the local file (containing your hash) to the server:
-
-```
-...\Total Commander\plugins\wfx\SFTPplug\sftp.php  →  https://example.com/sftp.php
-```
-
-Use FTP, cPanel File Manager, or any other method. Do **not** upload the original from the download package — it has empty PSK fields.
-
-**Step 3 — Verify the endpoint**
-
-Open `https://example.com/sftp.php?op=PROBE` in a browser:
-
-| Response | Meaning |
-|----------|---------|
-| HTTP 200 `{"ok":true,...}` | Ready — proceed to connect |
-| HTTP 401 Unauthorized | Script running, awaiting auth — also OK |
-| HTTP 503 Service Unavailable | PSK not configured — wrong file uploaded; repeat from Step 1 |
-| HTTP 404 Not Found | Wrong URL or file not yet uploaded |
-
-**Step 4 — Connect**
-
-Select the saved session in Total Commander and connect.
-
-**Security model**
-
-| Location | Stored | Password exposed? |
-|----------|--------|-------------------|
-| `sftpplug.ini` (your PC) | Password encrypted with Windows DPAPI | No |
-| `sftp.php` (server) | `AGENT_PSK_SALT` + SHA-256(salt + password) | No — one-way hash, but it is the signing key: keep the file private |
-| Network | A signature per request (TCSFTP-HMAC-V2: HMAC-SHA256 over method, operation, every parameter, body hash, time and single-use nonce) | No — the password never travels |
-
-Reading `sftp.php` on the server gives the hash, which signs requests but does not reveal the password; a long random password keeps it from being guessed offline. Requests cannot be altered or replayed even over plain HTTP, but the files themselves can be read there: HTTPS is required beyond local testing.
-
-PHP Shell runs commands as the web server user, outside `AGENT_ROOT` too. Set `AGENT_ALLOW_SHELL = false` in `sftp.php` when the shell is not needed.
-
----
-
-## Remote File Operations
-
-All operations are available over SFTP, SCP, and PHP Agent modes (where applicable).
-
-| Operation | SFTP | SCP/Shell | PHP Agent |
-|-----------|------|-----------|-----------|
-| Directory listing | Native SFTP readdir | `ls -la` + `__WFX_LIST_BEGIN__` / `__WFX_LIST_END__` markers | Agent `LIST` command |
-| Download | Native, with resume | Shell / `cat` | Agent `GET` |
-| Upload | Native, with resume | Shell / `cat` / base64 | Agent `PUT` |
-| Rename / Move | SFTP `rename` | Remote `mv` | Agent `RENAME` |
-| Delete file/tree | SFTP `unlink` / recursive | Remote `rm` / `rmdir` | Agent `REMOVE` |
-| Create directory | SFTP `mkdir` | Remote `mkdir` | Agent `MKDIR` |
-| Chmod | SFTP `setstat` | Remote `chmod` | Agent `CHMOD` |
-| Set attributes (`FsSetAttrW`) | SFTP lstat → RMW write bits → setstat | — | — |
-| Timestamps | SFTP `setstat` | Remote `touch` | — |
-| Symlink resolution | SFTP `realpath` | Parsed from `ls -la` output | — |
-| Remote checksum | Shell command | Shell command | — |
-| File properties | SFTP `stat` | Shell `stat` | Agent `STAT` |
-
-### Symlink and Tilde Handling
-
-Symlinks are parsed from `ls -la` long-entry format and followed recursively. Special protection against downloading the literal string `~` as a file: the plugin detects this case, reconnects, and retries with the resolved home path.
-
----
-
-## Build System
-
-`build.ps1` (project root) compiles the plugin using MSBuild with the MSVC v145 toolset (Release). Run `build-deps.ps1` once first (see below). Both x64 and x86 targets and both variants (classic and extra) are built by default; each variant is packaged with both architectures in one ZIP.
-
-```powershell
-.\build-deps.ps1   # once: OpenSSL + libssh2
-.\build.ps1        # classic + extra, x64 + x86
-```
-
-Switches: `-classiconly` (classic only), `-x64only`, `-nohelp` (skip the help page), `-nozip`, `-nodeploy`, `-deployextra` (deploy the extra build instead of classic).
-
-**Output after a successful build:**
-- `bin\SFTPplug.zip` (classic) and `bin\SFTPplug-extra.zip` (extra) — each with `SFTPplug.wfx64` (x64) and `SFTPplug.wfx` (x86); the classic one is deployed to the TC plugin directory unless `-nodeploy`
-- `bin\SFTPplug-pdb.zip` — the PDBs of every variant and platform, not shipped to users, for resolving crash-report addresses of that exact build
-- Intermediate files (`build\bin\`, `build\.intermediates\`) are removed
-
-**Release configuration:**
-- Standard: `stdcpp20` (C++20), `stdc17` (C17)
-- Optimization: `MaxSpeed`
-- Runtime library: `MultiThreaded` (`/MT`, static CRT — no VC++ Redistributable required)
-- Whole program optimization: enabled
-
-**Debug log:**
-- Compiled into every build, off by default; `[Configuration] DebugLog=1` in `sftpplug.ini` turns it on (read when the plugin loads)
-- When on: `OutputDebugString` output plus the file `%TEMP%\sftpplug.log` (another host writes `sftpplug-<exe name>.log`, Double Commander `sftpplug-dc.log`), and the crash hooks that write to it; no password or passphrase, quote commands, the SFTP server command and SCP commands are not written to it
-
-**Rebuilding dependency libraries (`build-deps.ps1`):**
-
-OpenSSL and libssh2 are rebuilt from their submodules as static `/MT` libraries:
-
-```powershell
-.\build-deps.ps1               # Build all (OpenSSL + libssh2, x64 + x86)
-.\build-deps.ps1 -SkipOpenSSL  # libssh2 only, against the OpenSSL already built
-.\build-deps.ps1 -SkipLibssh2  # OpenSSL only
-.\build-deps.ps1 -X64Only      # x64 only
-```
-
-Output libs are placed in `src\lib\` (`libcrypto_x64.lib`, `libcrypto_x86.lib`, `libssh2_x64.lib`, `libssh2_x86.lib`), the libssh2 headers in `src\include\libssh2\` and the OpenSSL headers in `src\lib\include-x64\` / `include-x86\`.
-
-**Unit tests (`tests\run-unit-tests.ps1`):** the PPK converter (against 20 puttygen keys in `tests\fixtures\ppk`), text-mode line endings, the terminal filter, wildcard matching, stored-password encryption and the LAN Pair key, built from the plugin's own sources for x64 and x86. Needs `build-deps.ps1` run once; the release workflow runs them before building the plugin.
-
-```powershell
-.\tests\run-unit-tests.ps1              # x64 + x86
-.\tests\run-unit-tests.ps1 -Arch x64    # one architecture
-.\tests\run-unit-tests.ps1 -Filter PPK  # test cases whose name contains "PPK" (case-sensitive)
-```
-
----
-
-## System Requirements
-
-| Component | Requirement |
-|-----------|-------------|
-| Windows | Windows 7 or later (Windows 10/11 recommended) |
-| Total Commander | Version 9.0 or later (x64 or x86) |
-| Architecture | x64 (`SFTPplug.wfx64`) and x86 (`SFTPplug.wfx`) |
-| Compiler (build) | Visual Studio 2026, MSVC v145 toolset, C++20 |
-| libssh2 | Statically linked (1.11.1), built against OpenSSL |
-| OpenSSL | Statically linked (3.5.9) — the crypto backend libssh2 runs on |
-| **Dependencies** | None — OpenSSL and libssh2 are statically linked with `/MT`, so no VC++ Redistributable is required |
-| Windows APIs | BCrypt, DPAPI (CryptProtectData), WinHTTP, DbgHelp, Winsock2 |
-
----
-
-## Packaging and Installation
-
-Two distribution archives, built from the same source:
-
-| Archive | Build | Transfer modes |
-|---------|-------|----------------|
-| `SFTPplug-<version>.zip` | classic (recommended) | SSH: SFTP, SCP, shell transfer |
-| `SFTPplug-<version>-extra.zip` | extra | the above + PHP Agent, PHP Shell, LAN Pair |
-
-PHP Agent and LAN Pair open the machine to the network in ways SSH does not
-(a file server on the LAN, a script with a shell on a web server), so the
-classic build leaves their code out entirely. Both builds use the same file
-names and the same `sftpplug.ini`; one installs over the other. A PHP Agent or
-LAN Pair session met by the classic build is refused with a message naming the
-extra build, and its settings open read-only. To build locally, `build.ps1`
-makes both (`-classiconly` for classic alone); the MSBuild property
-`SftpExtra=1` selects extra.
-
-| File | Purpose |
-|------|---------|
-| `SFTPplug.wfx64` | x64 plugin binary (statically links libssh2 and OpenSSL, `/MT`) |
-| `SFTPplug.wfx` | x86 plugin binary (statically links libssh2 and OpenSSL, `/MT`) |
-| `pluginst.inf` | Total Commander auto-install descriptor (`file=` x86, `file64=` x64) |
-| `sftp.php` | PHP Agent script for HTTP transfer and shell modes (extra build only) |
-| `SFTPplug-help.html` | Full offline documentation, one self-contained page |
-| `readme.txt` | Package notes |
-| `language\pol.lng` | Polish |
-| `language\rus.lng` | Russian |
-| `language\deu.lng` | German |
-| `language\fra.lng` | French |
-| `language\esp.lng` | Spanish |
-| `language\ita.lng` | Italian |
-| `language\cs.lng` | Czech |
-| `language\hu.lng` | Hungarian |
-| `language\nl.lng` | Dutch |
-| `language\pt-br.lng` | Brazilian Portuguese |
-| `language\ro.lng` | Romanian |
-| `language\sk.lng` | Slovak |
-| `language\uk.lng` | Ukrainian |
-| `language\ja.lng` | Japanese |
-| `language\zh-cn.lng` | Simplified Chinese |
-
-No external DLLs required. libssh2 and OpenSSL are both rebuilt from source with `/MT` (static CRT) and statically linked into the binary — no VC++ Redistributable needed on the target system.
-
-Open `SFTPplug.zip` in Total Commander and press Enter to trigger the plugin install prompt.
+| KiTTY | The registry (`HKCU\Software\9bis.com\KiTTY\Sessions`), and session files in `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%` under `KiTTY\Sessions\`, or behind the `.kitty` file association | The `Sessions\` folder or the install root |
+| OpenSSH | `%USERPROFILE%\.ssh\config` | Any OpenSSH client config |
+| SuperPuTTY | `Sessions.XML` in the folder `%USERPROFILE%\SuperPuTTY.settings` names, else `Documents\SuperPuTTY\`; the rest of a session from the PuTTY (or KiTTY) session it loads | A `Sessions.XML` |
+
+- Only what the plugin can serve is listed: non-SSH protocols, WinSCP
+  workspaces and `Default Settings` are left out. Folder trees are kept.
+- Passwords come from KiTTY, from FileZilla sites with base64 storage and
+  from a SuperPuTTY `-pw`; PuTTY keeps none, WinSCP and SecureCRT are left to
+  the prompt. An imported password is read at connect time and kept in
+  memory only; `F5` puts it into TC's password manager.
+- Pageant use follows `TryAgent` (PuTTY, KiTTY, WinSCP). Key files carry over
+  with environment variables resolved.
+- An HTTP/SOCKS proxy comes along; a jump host or tunnel becomes the jump
+  host. A route the plugin cannot reproduce (a proxy command, a chained jump,
+  an OpenSSH `ProxyJump` / `ProxyCommand` inside a `Match` it cannot
+  evaluate) is refused rather than connected directly. OpenSSH `Match all` /
+  `Match host` apply like `Host`.
 
 ---
 
 ## Localization
 
-On startup the plugin reads `HKCU\Software\Ghisler\Total Commander\IniFileName` to locate `wincmd.ini`, then reads `LanguageIni` from the `[Configuration]` section (e.g. `WCMD_POL.LNG` → Polish, `WCMD_CZ.LNG` → Czech, `WCMD_JP.LNG` → Japanese). The matched language ID selects the correct `.lng` file. Language loading is triggered from both `FsSetDefaultParams` and `FsInit` to cover all TC load orders.
+15 languages besides the built-in English: Polish, Russian, German, French,
+Spanish, Italian, Czech, Hungarian, Dutch, Brazilian Portuguese, Romanian,
+Slovak, Ukrainian, Japanese, Simplified Chinese. The plugin follows TC's
+`LanguageIni` in `wincmd.ini`; the translations are UTF-8 files in
+`language\`, applied to the dialogs at runtime.
 
-The binary ships with an English-only compiled resource (`sftpplug.rc`). All non-English translations are provided as external UTF-8 files in the `language\` subdirectory and loaded at runtime via `LngLoader`. Dialog labels, checkboxes, buttons and window captions are all translated dynamically in `WM_INITDIALOG` using `SetDlgItemTextW`. Layout of variable-length rows (e.g. the Jump host line) is adjusted dynamically based on measured text width so all languages fit without overlap or excessive gaps.
-
-| File | Language |
-|------|----------|
-| *(binary)* | English (US) — built-in fallback |
-| `language\pol.lng` | Polish |
-| `language\rus.lng` | Russian |
-| `language\deu.lng` | German |
-| `language\fra.lng` | French |
-| `language\esp.lng` | Spanish |
-| `language\ita.lng` | Italian |
-| `language\cs.lng` | Czech |
-| `language\hu.lng` | Hungarian |
-| `language\nl.lng` | Dutch |
-| `language\pt-br.lng` | Brazilian Portuguese |
-| `language\ro.lng` | Romanian |
-| `language\sk.lng` | Slovak |
-| `language\uk.lng` | Ukrainian |
-| `language\ja.lng` | Japanese |
-| `language\zh-cn.lng` | Simplified Chinese |
-
-### Language override
-
-If TC uses a language the plugin cannot auto-detect (custom/community language file, or a language not in the supported 15), the UI falls back to English. This can be overridden via `[Configuration]` in `sftpplug.ini`:
+To override, in `sftpplug.ini`:
 
 ```ini
 [Configuration]
 Language=English
 ```
 
-Accepted values: `English`, `Polish`/`pol`/`pl`, `German`/`deu`/`de`, `French`/`fra`/`fr`, `Spanish`/`esp`/`es`, `Italian`/`ita`/`it`, `Russian`/`rus`/`ru`, `Czech`/`cs`, `Hungarian`/`hu`, `Japanese`/`ja`, `Dutch`/`nl`, `Portuguese`/`pt-br`, `Romanian`/`ro`, `Slovak`/`sk`, `Ukrainian`/`uk`, `Chinese`/`zh-cn`.
-
-Custom `.lng` files are also supported: place `language\fin.lng` in the plugin directory and set `Language=fin`. Any string not found in the file falls back to English automatically.
-
-The file `sftpplug.tpl` (shipped with the plugin) is copied to `sftpplug.ini` on first run as a template with documentation comments.
-
-To add a new language: create `language\XYZ.lng` (UTF-8) following the existing format (`ID=text`, `#` comments, RC-style `\n \t \\` escapes) and deploy it alongside the plugin. If you want full LANGID mapping (Windows locale for date/number formatting), also add the code to `LangIdToTcCode` in `LngLoader.cpp`.
-
----
-
-## Roadmap
-
-### Completed
-
-- ISshBackend abstraction layer
-- Native PPK v2/v3 conversion (OpenSSL, no tools)
-- Shell DD/base64 fallback transfer
-- LAN Pair transport (PAIR1 auth, LAN2 protocol, UDP discovery, DPAPI trust, TOFU)
-- LAN Pair session timeout (configurable, enforced at session level)
-- Session import from PuTTY and WinSCP registry
-- Remote checksum (MD5/SHA1/SHA256/SHA512)
-- SCP >2 GB detection
-- DPAPI + TC Master Password integration
-- SFTP resume fix (`LIBSSH2_SFTP_ATTR_SIZE`)
-- `FsSetAttrW` implementation (lstat → RMW → setstat)
-- Setstat null guard (SCP mode)
-- Tilde symlink protection
-- December month parse fix (`FtpDirectoryParser`)
-- Debug logging disabled in Release
-- `DllExceptionBarrier` — ABI exception firewall with DbgHelp stack trace
-- `ConnectionGuard` RAII — leak-free connection lifecycle in `FsFindFirstW`
-- `UpdateCertSectionState` — unified cert section control for all transport modes
-- x64 and x86 packaging — single ZIP with both architectures, TC auto-install via `pluginst.inf`
-- PHP Shell persistent command history — ring buffer (128 entries), atomic NTFS write, `%APPDATA%\GHISLER\shell_history.txt`, `history -c` / `clear history` commands
-- **`[Imports]` magic folder** — sessions from SecureCRT, PuTTY, WinSCP, FileZilla and KiTTY listed as live entries, one subfolder per source; `Enter` connects, `F5` materialises into `sftpplug.ini`; per-source `[Refresh]` and custom portable locations; enumeration cached next to the INI so entries are present at startup
-- **KiTTY password import** — obfuscated session passwords decoded natively, with no external helper binary, and re-stored as DPAPI
-- **FileZilla password import** — base64-stored site passwords carried over; master-password sites left to the interactive prompt
-- **15-language localization** — added CS/HU/NL/PT-BR/RO/SK/UK/JA/ZH-CN; all auto-detected from TC `wincmd.ini` `LanguageIni` setting
-- **Language override** — `Language=` key in `[Configuration]` of `sftpplug.ini`; supports all 15 built-in languages by name/ISO code, plus custom `.lng` stems for unsupported languages; `sftpplug.tpl` template shipped with the plugin
-- **LAN Pair strict roles** — Donor/Receiver/Auto with unidirectional enforcement; Donor starts file server and refuses outgoing connections; Receiver connects as client without starting a local server
-- **LAN Pair TrustedInstaller** — per-connection TI impersonation on the Donor server; per-transfer TI impersonation on the Receiver client; DPAPI pair keys in user scope; stale keys deleted automatically
-- **Session delete fix** — single-character session names (e.g. `1`, `2`) can now be deleted via F8/Del
-- **KiTTY password decoding** — the obfuscation KiTTY applies to stored session passwords is reversed in-process; no external binary, no CAB resource, no antivirus exclusions involved. Decoded value is immediately re-protected with DPAPI
-- **PHP Agent TAR upload** — opt-in `php_tar` checkbox; directory F5 copy streams a single POSIX ustar TAR POST to `op=TAR_EXTRACT`; PHP extracts on-the-fly; GNU LongLink for long paths; two-pass Content-Length; works in foreground (`PUT_MULTI`) and background thread (`PUT_MULTI_THREAD`) modes; plain `.tar` file uploads unaffected
-- **PHP Agent TAR batch download** — opt-in `php_tar` checkbox; multi-file F5 copy sends a single POST to `op=TAR_PACK` with all remote paths; server streams ustar TAR directly without buffering (`php://output`); plugin parses TAR on-the-fly and writes local files; works in foreground (`GET_MULTI`) and background thread (`GET_MULTI_THREAD`) modes; GNU LongLink supported; files >8 GiB skipped cleanly
-- **PHP Agent TAR fixes** — DWORD overflow (TAR upload >4 GB now uses 64-bit `Content-Length` header); TAR pack no longer buffers in `php://temp` on server (eliminates HTTP 504 on OVH); per-file zero-pad allocation removed from upload loop; >8.5 GiB file guard in both C++ and PHP prevents TAR header corruption
-
-### Fork additions (10.x)
-
-User-facing summary; see `CHANGELOG.md` for per-version detail.
-
-- **Broader SSH algorithm support** — libssh2 switched to OpenSSL crypto backend so modern host keys, key exchanges and ciphers (required by default by many up-to-date OpenSSH servers) are accepted where they used to fail with "no matching algorithm"
-- **Public-key auth with private-key-only configuration** — empty public-key field no longer prevents the key being tried; the public component is derived from the private one
-- **Jump host (ProxyJump) stability** — multiple crashes and edge cases fixed (missing jump credentials, jump fingerprint validation, disconnect during jump negotiation)
-- **Server-side file handle leak** fixed — each transfer no longer leaks a handle until the connection is closed
-- **Multi-second freeze on disconnect** fixed — libssh2 cleanup wait is now bounded
-- **Lower CPU during transfers** — `EAGAIN` busy-waits replaced with event-driven socket waits
-- **Jump host by saved-session reference** — F7 connection dialog has a picker that lets you point a session at another saved session as its jump host; edit-once-propagates semantics (OpenSSH `ProxyJump`-style); missing/deleted targets show as `[!] name (missing)`
-- **F3 / F4 on a saved session** shows its settings as an INI snippet, the same content F5 exports. Editing that snippet does not write back — Alt+Enter is the editable path
-- **Diagnostic status lines are prefixed with the session name** — `[session] Upload file: …`, useful when multiple sessions are open in different TC tabs
-- **Saved-session folders** — group sessions hierarchically via `/` in the DisplayName (`[home/raspi]`). F7 inside a folder creates a session there; F6 covers rename / move / cross-folder / bulk folder rename; F8 covers session and bulk folder delete; jump-host references stay valid across every rename. Padlock icon shown for folder-nested sessions. Backwards compatible with flat session profiles.
-- **`[Active Sessions]` magic folder** — when at least one session is connected, a virtual folder appears in the plugin root. Entering it lists every active session in a flat view with a `[Disconnect All]` row at the top: F8 on a row disconnects that session; F8 on `[Disconnect All]` closes every connection at once; Enter on `[Disconnect All]` does the same and drops you back to the plugin root. The folder auto-hides when nothing is connected. No setup required.
-- **Session import moved into the `[Imports]` folder** — the old
-  `Import...` button is gone. Sessions from SecureCRT, PuTTY, WinSCP,
-  FileZilla and KiTTY show up as entries you can open: `Enter` connects
-  using the source program's settings, `F5` copies one into your own
-  list.
-- **The `Session:` field is the session's name** — it used to be a
-  dropdown that switched sessions. Sessions are picked in the panel;
-  typing another name here renames the session, and a name already
-  taken is refused instead of overwritten.
-- **15 languages** — every dialog follows Total Commander's own language
-  setting, with English as the fallback for languages the plugin does
-  not ship. `Language=` in `sftpplug.ini` overrides the choice.
-- **PuTTY ed25519 keys work** — a `.ppk` holding an ed25519 key used to
-  fail with a misleading file error; it now authenticates like any other
-  key.
-- **Password and key passphrase in one field** — write them as
-  `"password","passphrase"` and the plugin keeps them apart; the
-  passphrase unlocks the key and never goes to the server.
-- **Transparency** — argon2 (used internally for PuTTY PPK v3 key files) is now built from public source instead of a pre-compiled blob
-
-### In Progress
-
-- Unicode end to end — the connection dialog, settings and import cache
-  still go through ANSI WinAPI, so paths and names with characters
-  outside the system code page can be lost
-- Splitting the remaining oversized functions (file operations, directory
-  listing, connection dialog)
-- Expanding the help to cover every mode and edge case
-
-### Planned / Deferred
-
-- mDNS/SSDP cross-subnet discovery for LAN Pair
-- UPnP automatic port forwarding
-- Higher-level LAN Pair workflow refinements
-- Multi-platform support (Linux / macOS)
-- Full parser module rewrite
+Accepted: `English`, `Polish`/`pol`/`pl`, `German`/`deu`/`de`,
+`French`/`fra`/`fr`, `Spanish`/`esp`/`es`, `Italian`/`ita`/`it`,
+`Russian`/`rus`/`ru`, `Czech`/`cs`, `Hungarian`/`hu`, `Japanese`/`ja`,
+`Dutch`/`nl`, `Portuguese`/`pt-br`, `Romanian`/`ro`, `Slovak`/`sk`,
+`Ukrainian`/`uk`, `Chinese`/`zh-cn`. A custom `language\fin.lng` is picked
+with `Language=fin`; a string it lacks falls back to English. The format is
+`ID=text`, `#` comments and RC-style `\n \t \\` escapes.
 
 ---
 
-**Highlights:** DllExceptionBarrier (ABI protection), ConnectionGuard RAII, LAN Pair TOFU/timeout, PHP Shell persistent history, 15-language localization (CS/HU/NL/PT-BR/RO/SK/UK/JA/ZH-CN added), **`[Imports]` magic folder** covering SecureCRT / PuTTY / WinSCP / FileZilla / KiTTY with native KiTTY and FileZilla password decoding, **PHP Agent TAR upload+download** (streaming ustar POST/GET, on-the-fly server extraction, batch download via TAR_PACK, no 4 GB limit), no VC++ Redistributable required
+## Packages and installation
 
-*SFTP Plugin v10.0.2.x — Modern C++20 implementation.*
-*Based on the original SFTP plugin by Christian Ghisler, and on the C++
-rewrite by Marek Wesolowski ([kvc.pl](https://kvc.pl)) that this fork
-continues.*
-*Issues and pull requests for this fork:
-[github.com/zvldz/totalcmd_sftp](https://github.com/zvldz/totalcmd_sftp)*
+| Archive | Transfer modes |
+|---------|----------------|
+| `SFTPplug-<version>.zip` (classic, recommended) | SFTP, SCP, shell transfer |
+| `SFTPplug-<version>-extra.zip` | the above + PHP Agent, PHP Shell, LAN Pair |
+
+PHP Agent and LAN Pair open the machine to the network in ways SSH does not
+(a file server on the LAN, a script with a shell on a web server), so the
+classic build leaves their code out. Both builds use the same file names and
+the same `sftpplug.ini`; one installs over the other. A PHP Agent or LAN
+Pair session met by the classic build is refused with a message naming the
+extra build, and its settings open read-only.
+
+Each archive holds `SFTPplug.wfx64` (x64), `SFTPplug.wfx` (x86),
+`pluginst.inf`, the help page, `language\*.lng`, and in the extra build
+`sftp.php`. OpenSSL and libssh2 are linked in statically with the static
+CRT: no DLLs and no VC++ Redistributable.
+
+Open the ZIP in Total Commander and press Enter to install.
+
+---
+
+## System requirements
+
+| Component | Requirement |
+|-----------|-------------|
+| Windows | Windows 7 or later |
+| Total Commander | 9.0 or later, x64 or x86 |
+| libssh2 | 1.11.1, linked in |
+| OpenSSL | 3.5.9, linked in (libssh2's crypto backend) |
+| Build | Visual Studio 2026, MSVC v145 toolset |
+
+---
+
+## Building and tests
+
+```powershell
+.\build-deps.ps1   # once: OpenSSL + libssh2 from the submodules, static /MT
+.\build.ps1        # classic + extra, x64 + x86
+```
+
+`build-deps.ps1` takes `-SkipOpenSSL`, `-SkipLibssh2`, `-X64Only`; the
+libraries go to `src\lib\`, the headers to `src\include\libssh2\` and
+`src\lib\include-x64\` / `include-x86\`.
+
+`build.ps1` takes `-classiconly`, `-x64only`, `-nohelp`, `-nozip`,
+`-nodeploy`, `-deployextra`. It leaves `bin\SFTPplug.zip`,
+`bin\SFTPplug-extra.zip` and `bin\SFTPplug-pdb.zip` (the PDBs, for crash
+addresses of that build); the classic build is deployed to the TC plugin
+directory unless `-nodeploy`. The MSBuild property `SftpExtra=1` selects the
+extra build.
+
+Debug log: `[Configuration] DebugLog=1` in `sftpplug.ini` (read at load)
+writes `%TEMP%\sftpplug.log` (another host: `sftpplug-<exe name>.log`,
+Double Commander `sftpplug-dc.log`). Passwords, passphrases and quoted
+commands are not logged.
+
+Tests, in `tests\`:
+
+| Script | Checks |
+|--------|--------|
+| `run-unit-tests.ps1` | PPK conversion, text-mode line endings, terminal filter, wildcards, password encryption, the LAN Pair key and more, x64 and x86 (`-Arch`, `-Filter`) |
+| `run-integration-tests.ps1` | The built plugin against a real SSH server in every transfer mode (Docker) |
+| `run-ui-tests.ps1` | Every dialog in every language rendered and its layout checked |
+| `check-languages.ps1` | Every language file translates every string |
+| `check-mnemonics.ps1` | Keyboard shortcuts of every dialog in every language |
+| `check-package.ps1` | What the built packages hold |
+| `check-warnings.ps1` | Builds with every warning an error (by hand, not in CI) |
+
+The release workflow runs the unit tests, the language and mnemonic checks
+and the package check.
+
+---
+
+Issues and pull requests:
+[github.com/zvldz/totalcmd_sftp](https://github.com/zvldz/totalcmd_sftp)
