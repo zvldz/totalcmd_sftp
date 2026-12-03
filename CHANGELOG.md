@@ -7,7 +7,7 @@ detail.
 
 This fork started from wesmar's plugin as of 24 March 2026.
 
-## 10.4.0.0 — unreleased
+## 10.4.0.0 — 2026-12-03
 
 Fixes and improvements taken over from
 [wesmar/sftp 10.3.0.0](https://github.com/wesmar/sftp), which is based on
