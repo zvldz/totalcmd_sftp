@@ -7,6 +7,8 @@ detail.
 
 This fork started from wesmar's plugin as of 24 March 2026.
 
+## 10.4.0.1 — unreleased
+
 ## 10.4.0.0 — 2026-12-03
 
 Fixes and improvements taken over from
