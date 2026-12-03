@@ -70,7 +70,7 @@ $opensslPrefix    = 'C:\Program Files\OpenSSL'
 $opensslDir       = 'C:\Program Files\Common Files\SSL'
 
 # Pinned version sanity (must match .gitmodules / submodule SHAs)
-$expectedOpensslTag = 'openssl-3.5.9'
+$expectedOpensslTag = 'openssl-3.5.10'
 $expectedLibssh2Tag = 'libssh2-1.11.1'
 
 # ============================================================================

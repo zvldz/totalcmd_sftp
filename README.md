@@ -263,7 +263,7 @@ Open the ZIP in Total Commander and press Enter to install.
 | Windows | Windows 7 or later |
 | Total Commander | 9.0 or later, x64 or x86 |
 | libssh2 | 1.11.1, linked in |
-| OpenSSL | 3.5.9, linked in (libssh2's crypto backend) |
+| OpenSSL | 3.5.10, linked in (libssh2's crypto backend) |
 | Build | Visual Studio 2026, MSVC v145 toolset |
 
 ---

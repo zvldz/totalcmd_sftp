@@ -9,6 +9,12 @@ This fork started from wesmar's plugin as of 24 March 2026.
 
 ## 10.4.0.1 — unreleased
 
+### Changes
+
+- OpenSSL updated to 3.5.10. Its fixes sit in TLS, QUIC, DANE, CMS, CRL
+  handling and the AES-SIV modes, which SSH does not reach; taken to stay
+  current rather than for a known exposure.
+
 ## 10.4.0.0 — 2026-12-03
 
 Fixes and improvements taken over from
