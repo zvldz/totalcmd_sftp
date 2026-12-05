@@ -79,7 +79,8 @@ struct JumpDialogContext {
 static void BrowseJumpKeyFile(HWND hWnd, int editCtrl)
 {
     OPENFILENAMEW ofn{};
-    std::array<wchar_t, MAX_PATH> path{};
+    // Room for a path of any length Windows allows, the field's own included.
+    std::wstring path(32768, L'\0');
     GetDlgItemTextW(hWnd, editCtrl, path.data(), static_cast<int>(path.size()) - 1);
     ofn.lStructSize  = sizeof(ofn);
     ofn.hwndOwner    = hWnd;
@@ -1116,7 +1117,9 @@ static void HandleLanPairAction(HWND hWnd, ConnectDialogContext* dlgCtx, pConnec
 static void OnBrowseKeyFileCommand(HWND hWnd, bool isPublicKey)
 {
     OPENFILENAMEW ofn{};
-    std::wstring szFileName(MAX_PATH, L'\0');
+    // Room for a path of any length Windows allows; with MAX_PATH a longer
+    // one is refused and the button does nothing.
+    std::wstring szFileName(32768, L'\0');
 
     ofn.lStructSize = sizeof(OPENFILENAMEW);
     ofn.hwndOwner = hWnd;
@@ -1459,9 +1462,9 @@ static void UpdateCertSectionState(HWND hWnd)
     EnableCertSection(hWnd, true);
 
     // The pub key is only needed when the priv key is NOT a .ppk
-    std::array<char, MAX_PATH> privKeyPath{};
-    GetDlgItemTextI(hWnd, IDC_PRIVKEY, privKeyPath.data(), static_cast<int>(privKeyPath.size() - 1));
-    const bool pubKeyNeeded = !IsPpkPath(privKeyPath.data());
+    std::string privKeyPath;
+    GetDlgItemTextI(hWnd, IDC_PRIVKEY, privKeyPath);
+    const bool pubKeyNeeded = !IsPpkPath(privKeyPath.c_str());
     EnableWindow(GetDlgItem(hWnd, IDC_STATICPUB), pubKeyNeeded ? TRUE : FALSE);
     EnableWindow(GetDlgItem(hWnd, IDC_PUBKEY),    pubKeyNeeded ? TRUE : FALSE);
     EnableWindow(GetDlgItem(hWnd, IDC_LOADPUBKEY), pubKeyNeeded ? TRUE : FALSE);
@@ -3378,8 +3381,9 @@ pConnectSettings SftpConnectToServer(LPCSTR DisplayName, LPCSTR iniPath,
         }
         if (!IsPhpAgentTransport(&ConnectSettings) && !IsLanPairTransport(&ConnectSettings)) {
             // split server name into server/path
-            std::array<char, MAX_PATH> serverBuf{};
-            strlcpy(serverBuf.data(), ConnectSettings.server, serverBuf.size() - 1);
+            // Sized to the whole value: a long initial path is not cut.
+            std::vector<char> serverBuf(ConnectSettings.server.begin(), ConnectSettings.server.end());
+            serverBuf.push_back('\0');
             ReplaceBackslashBySlash(serverBuf.data());
             // Remove leading sftp://
             if (_strnicmp(serverBuf.data(), "sftp://", 7) == 0)

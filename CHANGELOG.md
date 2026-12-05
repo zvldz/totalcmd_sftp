@@ -46,9 +46,12 @@ This fork started from wesmar's plugin as of 24 March 2026.
   connect with an error box as if it had failed. It now just ends it.
   *Found in a review of numbereleven-a's fork.*
 - **Long values in the connection dialogs are kept whole.** A host, user
-  name or key path longer than 259 bytes of UTF-8 (about 129 Cyrillic
-  characters) was cut on OK without a word; a key path saved that way
-  then pointed nowhere. *Found in a review of numbereleven-a's fork.*
+  name or key path longer than 259 bytes was cut on OK without a word —
+  non-ASCII characters take 2–4 bytes each in UTF-8, so well under 259
+  characters; a key path saved that way then pointed nowhere. The key file
+  browse buttons took no path longer than 259 characters, and a long
+  initial path after the server name was cut on connect. *Found in a
+  review of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 
@@ -707,7 +710,7 @@ side works; full operation of the extra build there is not guaranteed.
   for on connect, as the dialogs already refuse them.
 - **Long settings are read whole.** Server, user, key file paths, jump-host
   fields, the post-login and SFTP server commands were read into 260-byte
-  buffers: a long Cyrillic key path, saved complete, connected cut ("key
+  buffers: a long key path with non-ASCII characters, saved complete, connected cut ("key
   file not found"). A key path too long for authentication is refused
   instead of cut.
 - **Cancelling a connect** no longer shows "cannot connect" afterwards.
@@ -1246,8 +1249,8 @@ side works; full operation of the extra build there is not guaranteed.
   private key there. The key is now converted and handed to the SSH library
   in memory only, and every key file is read the same way.
 - **Imported sessions keep non-English names and paths.** Sessions from
-  SecureCRT, FileZilla and `~/.ssh/config` with Cyrillic (or other
-  non-English) names, hosts or key paths were shown and stored garbled, and
+  SecureCRT, FileZilla and `~/.ssh/config` with non-ASCII names, hosts
+  or key paths were shown and stored garbled, and
   a custom import location in such a folder was not read. PuTTY, KiTTY and
   WinSCP sessions read the same characters correctly too, including
   locations in folders outside the system codepage.
@@ -2040,9 +2043,8 @@ side works; full operation of the extra build there is not guaranteed.
   servers showed mangled filenames, and the >2 GB capability probe
   never ran. The three fields now stay at their "auto" default
   unless the source program actually specifies a value.
-- **WinSCP sessions with non-ASCII names now open.** A session named
-  in Cyrillic, Greek, CJK, or anything else outside plain ASCII
-  appeared in `[Imports]\[WinSCP]\` but silently failed on Enter —
+- **WinSCP sessions with non-ASCII names now open.** A session with
+  non-ASCII characters in its name appeared in `[Imports]\[WinSCP]\` but silently failed on Enter —
   the plugin re-encoded the name using a narrower character set than
   WinSCP itself uses, so the lookup missed. Same fix covers names
   containing `/`, `?`, `*`, `"`, `<`, `>`, `|`, and a leading dot.
