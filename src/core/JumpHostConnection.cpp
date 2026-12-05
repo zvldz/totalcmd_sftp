@@ -182,6 +182,9 @@ struct JmpKbdCtx {
     bool               sent     = false;
     std::string        title;            // "Jump host user@host" for prompts
     SYSTICKS           promptDone = 0;   // when the user last answered
+    // The user cancelled a prompt or the progress dialog: nothing more is
+    // asked, and the failed connect is not reported.
+    bool               cancelled = false;
 };
 
 // Keyboard-interactive callback for jump host: the stored password answers
@@ -217,12 +220,16 @@ extern "C" static void jmp_kbd_callback(
             }
         }
         std::array<char, 256> answer{};
-        if (pw[0] == 0 && ctx && prompts && prompts[i].length) {
+        // After Cancel the remaining prompts get empty answers: libssh2 has
+        // no way to stop the exchange from here.
+        if (pw[0] == 0 && ctx && !ctx->cancelled && prompts && prompts[i].length) {
             const std::string prompt(reinterpret_cast<LPCSTR>(prompts[i].text), prompts[i].length);
             ShowStatusId(IDS_LOG_REQUEST_PASS, nullptr, true);
             if (RequestProcI(PluginNumber, RT_Password, ctx->title.c_str(), prompt.c_str(),
                              answer.data(), static_cast<int>(answer.size() - 1)))
                 pw = answer.data();
+            else
+                ctx->cancelled = true;
             ctx->promptDone = get_sys_ticks();
             SFTP_LOG("JUMP", "kbd prompt %d: asked the user, answered=%d", i + 1, pw[0] ? 1 : 0);
         }
@@ -458,8 +465,11 @@ static bool AuthJumpHost(
         }
         IsSocketReadable(jmpSock);
     } while (true);
-    if (listCancelled)
+    if (listCancelled) {
+        if (kbdCtx)
+            kbdCtx->cancelled = true;
         return false;
+    }
 
     if (!authList && jmpSession->userauthAuthenticated()) {
         SFTP_LOG("JUMP", "Server reported already authenticated (no auth list needed)");
@@ -542,12 +552,19 @@ static bool AuthJumpHost(
             std::array<char, 256> buf{};
             const std::string title = std::format("Jump host password for {}@{}", jump.user, jump.host);
             ShowStatusId(IDS_LOG_REQUEST_PASS, nullptr, true);
-            if (RequestProcI(PluginNumber, RT_Password, title.c_str(), nullptr, buf.data(), buf.size() - 1))
+            const bool answered = RequestProcI(PluginNumber, RT_Password, title.c_str(), nullptr,
+                                               buf.data(), buf.size() - 1) != 0;
+            if (answered)
                 cs->jump_entered_password = buf.data();
             SFTP_LOG("JUMP", "Password asked, answered=%d", cs->jump_entered_password.empty() ? 0 : 1);
             SecureZeroMemory(buf.data(), buf.size());
             if (kbdCtx)
                 kbdCtx->promptDone = get_sys_ticks();
+            if (!answered) {
+                if (kbdCtx)
+                    kbdCtx->cancelled = true;
+                return false;
+            }
         }
         jump.password = cs->jump_entered_password;
     }
@@ -571,8 +588,10 @@ static bool AuthJumpHost(
                     nullptr);
                 if (r == LIBSSH2_ERROR_EAGAIN)
                     IsSocketReadable(jmpSock);
-                if (ProgressLoop("Jump host: password auth...", progress, progress + 5, &loop, &lasttime))
+                if (ProgressLoop("Jump host: password auth...", progress, progress + 5, &loop, &lasttime)) {
+                    cancelled = true;
                     break;
+                }
                 if (r == LIBSSH2_ERROR_EAGAIN && get_ticks_between(authStart) > SSH_AUTH_STAGE_TIMEOUT_MS)
                     break;
             }
@@ -622,7 +641,11 @@ static bool AuthJumpHost(
                 jmp_kbd_callback);
             if (r == LIBSSH2_ERROR_EAGAIN)
                 IsSocketReadable(jmpSock);
-            if (ProgressLoop("Jump host: kbd-int auth...", progress, progress + 5, &loop, &lasttime))
+            if (ProgressLoop("Jump host: kbd-int auth...", progress, progress + 5, &loop, &lasttime)) {
+                cancelled = true;
+                break;
+            }
+            if (kbdCtx && kbdCtx->cancelled)
                 break;
             // Time spent typing at a prompt does not count.
             const SYSTICKS since = kbdCtx ? (std::max)(authStart, kbdCtx->promptDone) : authStart;
@@ -637,6 +660,8 @@ static bool AuthJumpHost(
         ShowStatusId(IDS_LOG_JUMP_KBD_FAIL, nullptr, true);
     }
 
+    if (cancelled && kbdCtx)
+        kbdCtx->cancelled = true;
     // A typed password the jump host refused is not kept for reconnects.
     SFTP_LOG("JUMP", "Jump host auth failed");
     SecureZeroMemory(cs->jump_entered_password.data(), cs->jump_entered_password.size());
@@ -715,7 +740,7 @@ std::unique_ptr<ITransportStream> ConnectViaJumpHost(
         if (jmpSock != INVALID_SOCKET)
             closesocket(jmpSock);
         ShowStatusId(IDS_LOG_JUMP_TCP_FAIL, jump.host.c_str(), true);
-        if (cs->feedback)
+        if (cs->feedback && !cancelled)
             cs->feedback->ShowError(JumpMessage(IDS_ERR_JUMP_CONNECT,
                 "ProxyJump: cannot connect to jump host {}", { jump.host }).c_str());
         return nullptr;
@@ -743,13 +768,16 @@ std::unique_ptr<ITransportStream> ConnectViaJumpHost(
     ShowStatusId(IDS_LOG_JUMP_HANDSHAKE, nullptr, true);
     {
         int r = LIBSSH2_ERROR_EAGAIN;
+        bool handshakeCancelled = false;
         const SYSTICKS handshakeStart = get_sys_ticks();
         while (r == LIBSSH2_ERROR_EAGAIN) {
             r = jmpSession->handshake(jmpSock);
             if (r == LIBSSH2_ERROR_EAGAIN)
                 IsSocketReadable(jmpSock);
-            if (ProgressLoop("Jump host: SSH handshake...", progress, progress + 5, &loop, &lasttime))
+            if (ProgressLoop("Jump host: SSH handshake...", progress, progress + 5, &loop, &lasttime)) {
+                handshakeCancelled = r == LIBSSH2_ERROR_EAGAIN;
                 break;
+            }
             if (r == LIBSSH2_ERROR_EAGAIN && get_ticks_between(handshakeStart) > SSH_HANDSHAKE_TIMEOUT_MS) {
                 r = LIBSSH2_ERROR_TIMEOUT;
                 break;
@@ -759,7 +787,7 @@ std::unique_ptr<ITransportStream> ConnectViaJumpHost(
             char* msg = nullptr; int mlen = 0;
             jmpSession->lastError(&msg, &mlen, false);
             ShowStatusId(IDS_LOG_JUMP_HANDSHAKE_FAIL, msg ? msg : "unknown", true);
-            if (cs->feedback)
+            if (cs->feedback && !handshakeCancelled)
                 cs->feedback->ShowError(JumpMessage(IDS_ERR_JUMP_HANDSHAKE,
                     "ProxyJump: jump host SSH handshake failed: {}", { msg ? msg : "" }).c_str());
             // jmpSession destructor (unique_ptr scope-exit) handles disconnect+free.
@@ -788,7 +816,7 @@ std::unique_ptr<ITransportStream> ConnectViaJumpHost(
         jmpSession->disconnect("auth failed");
         // jmpSession destructor (unique_ptr scope-exit) handles disconnect+free.
         closesocket(jmpSock);
-        if (cs->feedback)
+        if (cs->feedback && !kbdCtx.cancelled)
             cs->feedback->ShowError(JumpMessage(IDS_ERR_JUMP_AUTH,
                 "ProxyJump: authentication to jump host failed.\nUser: {}", { jump.user }).c_str());
         return nullptr;

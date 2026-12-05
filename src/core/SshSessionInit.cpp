@@ -136,13 +136,16 @@ int InitializeSshSession(
                  : "direct-socket");
     int auth;
     int eagainIters = 0;
+    bool cancelled = false;
     SYSTICKS startupT0 = get_sys_ticks();
     // A server that stops answering mid-handshake is given up on, as one
     // that never answers the TCP connect is.
     while ((auth = ConnectSettings->session->handshake(ConnectSettings->sock)) == LIBSSH2_ERROR_EAGAIN) {
         ++eagainIters;
-        if (ProgressLoop(buf.data(), progress, progress + 20, &loop, &lasttime))
+        if (ProgressLoop(buf.data(), progress, progress + 20, &loop, &lasttime)) {
+            cancelled = true;
             break;
+        }
         if (get_ticks_between(startupT0) > SSH_HANDSHAKE_TIMEOUT_MS) {
             auth = LIBSSH2_ERROR_TIMEOUT;
             break;
@@ -152,6 +155,11 @@ int InitializeSshSession(
     SFTP_LOG("CONN", "Target session startup done: rc=%d iters=%d elapsed=%ums",
              auth, eagainIters, (unsigned)get_ticks_between(startupT0));
 
+    // Cancel ends the connect with nothing to report.
+    if (cancelled) {
+        SFTP_LOG("CONN", "Target session startup cancelled");
+        return -70;
+    }
     if (auth) {
         char* errmsg;
         int errmsg_len;

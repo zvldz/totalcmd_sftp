@@ -278,6 +278,15 @@ user=tester
 privkeyfile=$KeyFile
 proxynr=9
 
+[it-jump-cancel]
+server=127.0.0.1:22
+user=tester
+privkeyfile=$KeyFile
+usejumphost=1
+jumphost=127.0.0.1
+jumpport=2222
+jumpuser=tester
+
 [it-netfail-httpcancel]
 server=ssh:22
 user=tester

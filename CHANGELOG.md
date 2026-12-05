@@ -41,6 +41,10 @@ This fork started from wesmar's plugin as of 24 March 2026.
   the way through an HTTP proxy, when none is kept, was sent empty after
   Cancel, and the proxy's refusal came back as an error box. The connect
   now ends there. *Found in a review of numbereleven-a's fork.*
+- **Cancel during the connect shows no error box.** Cancel at the jump
+  host password or its prompts, or while the handshake waits, ended the
+  connect with an error box as if it had failed. It now just ends it.
+  *Found in a review of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 

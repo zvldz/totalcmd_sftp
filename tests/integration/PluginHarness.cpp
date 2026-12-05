@@ -119,6 +119,9 @@ int g_hostKeyPrompts = 0;
 int g_passphrasePrompts = 0;
 // A proxy password asked for is always cancelled (mode netfail).
 int g_proxyPasswordPrompts = 0;
+// A jump host password asked for is cancelled (mode netfail).
+bool g_cancelJumpPassword = false;
+int g_jumpPasswordPrompts = 0;
 // The first passphrase asked for is answered wrong (mode key-cp1251).
 bool g_wrongPassphraseFirst = false;
 int g_messages = 0;
@@ -202,6 +205,11 @@ BOOL WINAPI OnRequest(int, int type, LPCWSTR title, LPCWSTR text, LPWSTR returne
     if (type == RT_Password && title && std::wcsstr(title, L"proxy password")) {
         ++g_proxyPasswordPrompts;
         std::printf("      prompt (proxy password, cancelled): %s\n", Narrow(all).c_str());
+        return FALSE;
+    }
+    if (g_cancelJumpPassword && type == RT_Password && title && std::wcsstr(title, L"Jump host password")) {
+        ++g_jumpPasswordPrompts;
+        std::printf("      prompt (jump host password, cancelled): %s\n", Narrow(all).c_str());
         return FALSE;
     }
     // A key passphrase, when the run supplies one: typed the same way for
@@ -509,6 +517,7 @@ int wmain(int argc, wchar_t** argv)
     // This key comes with its .pub: the server is asked before the key is
     // read, so a wrong passphrase shows only when it is used to sign.
     g_wrongPassphraseFirst = mode == L"key-cp1251";
+    g_cancelJumpPassword = mode == L"netfail";
 
     for (auto& c : remoteBase)
         if (c == L'/') c = L'\\';
@@ -819,6 +828,13 @@ int wmain(int argc, wchar_t** argv)
         timed(L"\\it-netfail-httpcancel", listed);
         Check(!listed && g_messages == messagesBeforeCancel && g_proxyPasswordPrompts == proxyPromptsBefore + 1,
               "Cancel at an HTTP proxy password ends the connect without an error box");
+        // The same at the jump host password.
+        listed = true;
+        const int messagesBeforeJump = g_messages;
+        const int jumpPromptsBefore = g_jumpPasswordPrompts;
+        timed(L"\\it-jump-cancel", listed);
+        Check(!listed && g_messages == messagesBeforeJump && g_jumpPasswordPrompts == jumpPromptsBefore + 1,
+              "Cancel at the jump host password ends the connect without an error box");
         Check(g_unexpectedPrompts == 0, "no unexpected prompts");
         std::printf("%d passed, %d failed, %d known\n", g_passed, g_failed, g_known);
         return g_failed == 0 ? 0 : 1;
