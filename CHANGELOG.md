@@ -24,6 +24,12 @@ This fork started from wesmar's plugin as of 24 March 2026.
   asked again, the system-codepage retry was skipped, and a stored secret
   was held back as if it were the passphrase. *Found in a review of
   numbereleven-a's fork.*
+- **A long command on a host without exec channels is waited for.** With
+  shell transfer forced, a copy or move on the server, `chmod` or a typed
+  command that printed nothing for 10 s was reported as failed while it
+  went on running, and closing the shell could stop it halfway. It is now
+  waited for as long as the connection lives, with Cancel in the progress
+  dialog after two seconds. *Found in a review of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 

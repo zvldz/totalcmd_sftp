@@ -123,11 +123,15 @@ template <typename LineHandler>
 // appended to the end marker, and the marker line is consumed here rather than
 // passed on, so a caller has no other way to learn it. Left at -1 when the
 // command did not get that far.
+// `untimed`: a command the user runs (a `cp` of a large file) may be silent
+// for minutes; it is waited for as long as the shell lives, with Total
+// Commander's progress dialog to cancel it from.
 static bool ShellExecPersistentProcessLines(
     pConnectSettings cs,
     const std::string& payload,
     LineHandler onLine,
-    int* outExitCode = nullptr)
+    int* outExitCode = nullptr,
+    bool untimed = false)
 {
     if (outExitCode)
         *outExitCode = -1;
@@ -168,13 +172,33 @@ static bool ShellExecPersistentProcessLines(
     }
 
     // Each line is waited for by ReadChannelLine's own idle and total limits,
-    // so a large download of many lines has no overall time limit.
+    // so a large download of many lines has no overall time limit. An
+    // untimed command is read in short steps instead, until the channel or
+    // the socket is gone or the user cancels.
     bool gotBeginMarker = false;
     bool gotEndMarker = false;
     std::array<char, 8192> line{};
+    constexpr DWORD kUntimedProgressStartMs = 2000;
+    const SYSTICKS waitStart = get_sys_ticks();
+    int progressLoop = 0;
+    SYSTICKS progressTime = waitStart;
+    const auto readLine = [&]() -> bool {
+        if (!untimed)
+            return ReadChannelLine(cs->scpShellChannel.get(), line.data(), line.size() - 1,
+                                   cs->scpShellMsgBuf, cs->scpShellErrBuf, cs->sock);
+        while (true) {
+            if (ReadChannelLine(cs->scpShellChannel.get(), line.data(), line.size() - 1,
+                                cs->scpShellMsgBuf, cs->scpShellErrBuf, cs->sock, 1000, 1000))
+                return true;
+            if (cs->scpShellChannel->eof() || IsSocketError(cs->sock))
+                return false;
+            if (get_ticks_between(waitStart) > static_cast<int>(kUntimedProgressStartMs) &&
+                ProgressLoop("QUOTE", 0, 100, &progressLoop, &progressTime))
+                return false;
+        }
+    };
 
-    while (ReadChannelLine(cs->scpShellChannel.get(), line.data(), line.size() - 1,
-                           cs->scpShellMsgBuf, cs->scpShellErrBuf, cs->sock))
+    while (readLine())
     {
         StripEscapeSequences(line.data());
         const char* p = ShellTrimLeft(line.data());
@@ -234,20 +258,22 @@ static bool ShellExecPersistentCollectLines(
     pConnectSettings cs,
     const std::string& payload,
     std::vector<std::string>& outLines,
-    int* outExitCode = nullptr)
+    int* outExitCode = nullptr,
+    bool untimed = false)
 {
     outLines.clear();
     return ShellExecPersistentProcessLines(cs, payload,
         [&](const char* p, size_t len) -> bool {
             outLines.emplace_back(p, len);
             return true;
-        }, outExitCode);
+        }, outExitCode, untimed);
 }
 
+// A command the user runs: untimed, see ShellExecPersistentProcessLines.
 bool ShellRunPersistentCommand(pConnectSettings cs, const std::string& command,
                                std::vector<std::string>& outLines, int* outExitCode)
 {
-    return ShellExecPersistentCollectLines(cs, command, outLines, outExitCode);
+    return ShellExecPersistentCollectLines(cs, command, outLines, outExitCode, true);
 }
 
 // ---- helper: get remote file size via "wc -c" ----

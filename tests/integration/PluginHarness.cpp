@@ -1256,6 +1256,20 @@ int wmain(int argc, wchar_t** argv)
         target = dir;
         const int failRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote false");
         Check(failRc == FS_EXEC_ERROR, "a command that fails is reported as an error");
+        if (mode == L"shell" || mode == L"shell-noisy") {
+            // On the persistent shell a command may be silent for longer than
+            // a service command is waited for (a `cp` of a large file).
+            target = dir;
+            const size_t slowBefore = g_logLines.size();
+            const int slowRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote sleep 12 && echo it-slow-marker");
+            bool slowLogged = false;
+            {
+                std::lock_guard<std::mutex> lock(g_logMutex);
+                for (size_t i = slowBefore; i < g_logLines.size(); ++i)
+                    slowLogged = slowLogged || g_logLines[i].find(L"it-slow-marker") != std::wstring::npos;
+            }
+            Check(slowRc == FS_EXEC_OK && slowLogged, "a command silent for longer than 10 s still succeeds");
+        }
         if (mode == L"sftp-openssl") {
             // The checksums above matched with sha256sum out of reach, so
             // openssl made them: the plugin knows no third tool.
