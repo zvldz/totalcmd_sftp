@@ -98,6 +98,7 @@ static void BrowseJumpKeyFile(HWND hWnd, int editCtrl)
 // everything is editable.
 static void LimitPasswordEdit(HWND hWnd, int id);
 static bool PasswordFitsOrWarn(HWND hWnd, int id);
+static UINT GetDlgItemTextI(HWND hWnd, int nIDDlgItem, std::string& out);
 
 static void UpdateJumpControlStates(HWND hWnd, bool fromSession)
 {
@@ -255,9 +256,7 @@ static INT_PTR CALLBACK JumpHostDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
             const std::string    previousHost = cs->jump_host;
             const unsigned short previousPort = cs->jump_port;
 
-            std::array<char, MAX_PATH> buf{};
-            GetDlgItemTextI(hWnd, IDC_JUMP_HOST, buf.data(), static_cast<int>(buf.size()) - 1);
-            cs->jump_host = buf.data();
+            GetDlgItemTextI(hWnd, IDC_JUMP_HOST, cs->jump_host);
 
             BOOL portOk = FALSE;
             UINT port = GetDlgItemInt(hWnd, IDC_JUMP_PORT, &portOk, FALSE);
@@ -275,12 +274,12 @@ static INT_PTR CALLBACK JumpHostDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
                 ctx->fingerprintCleared = true;
             }
 
-            GetDlgItemTextI(hWnd, IDC_JUMP_USER, buf.data(), static_cast<int>(buf.size()) - 1);
-            cs->jump_user = buf.data();
+            GetDlgItemTextI(hWnd, IDC_JUMP_USER, cs->jump_user);
 
             // Behind Change password... the password was not touched and
             // stays where it is kept.
             if (!IsWindowVisible(GetDlgItem(hWnd, IDC_JUMP_EDITPASS))) {
+                std::array<char, MAX_PATH> buf{};
                 GetDlgItemTextI(hWnd, IDC_JUMP_PASSWORD, buf.data(), static_cast<int>(buf.size()) - 1);
                 cs->jump_password = buf.data();
                 SecureZeroMemory(buf.data(), buf.size());
@@ -288,11 +287,8 @@ static INT_PTR CALLBACK JumpHostDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
                                IsDlgButtonChecked(hWnd, IDC_JUMP_CRYPTPASS) == BST_CHECKED;
             }
 
-            GetDlgItemTextI(hWnd, IDC_JUMP_PUBKEY, buf.data(), static_cast<int>(buf.size()) - 1);
-            cs->jump_pubkeyfile = buf.data();
-
-            GetDlgItemTextI(hWnd, IDC_JUMP_PRIVKEY, buf.data(), static_cast<int>(buf.size()) - 1);
-            cs->jump_privkeyfile = buf.data();
+            GetDlgItemTextI(hWnd, IDC_JUMP_PUBKEY, cs->jump_pubkeyfile);
+            GetDlgItemTextI(hWnd, IDC_JUMP_PRIVKEY, cs->jump_privkeyfile);
 
             cs->jump_useagent = IsDlgButtonChecked(hWnd, IDC_JUMP_USEAGENT) == BST_CHECKED;
 
@@ -416,10 +412,12 @@ static BOOL SetDlgItemTextI(HWND hWnd, int nIDDlgItem, const std::string& text)
     return ::SetDlgItemTextI(hWnd, nIDDlgItem, text.c_str());
 }
 
-static UINT GetDlgItemTextI(HWND hWnd, int nIDDlgItem, std::string& out, size_t capacity = MAX_PATH)
+// The whole text, however long: a UTF-16 unit takes at most 3 bytes of UTF-8.
+static UINT GetDlgItemTextI(HWND hWnd, int nIDDlgItem, std::string& out)
 {
-    if (capacity == 0)
-        capacity = 1;
+    const HWND ctrl = GetDlgItem(hWnd, nIDDlgItem);
+    const int wlen = ctrl ? GetWindowTextLengthW(ctrl) : 0;
+    const size_t capacity = static_cast<size_t>(wlen > 0 ? wlen : 0) * 3 + 1;
     out.assign(capacity, '\0');
     const UINT len = ::GetDlgItemTextI(hWnd, nIDDlgItem, out.data(), static_cast<int>(capacity));
     out.resize(len);

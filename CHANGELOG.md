@@ -45,6 +45,10 @@ This fork started from wesmar's plugin as of 24 March 2026.
   host password or its prompts, or while the handshake waits, ended the
   connect with an error box as if it had failed. It now just ends it.
   *Found in a review of numbereleven-a's fork.*
+- **Long values in the connection dialogs are kept whole.** A host, user
+  name or key path longer than 259 bytes of UTF-8 (about 129 Cyrillic
+  characters) was cut on OK without a word; a key path saved that way
+  then pointed nowhere. *Found in a review of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 
