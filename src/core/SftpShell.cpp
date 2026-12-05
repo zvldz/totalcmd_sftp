@@ -678,12 +678,16 @@ bool ReadChannelLine(ISshChannel* channel, char* line, size_t lineLen,
 // command on the persistent shell instead: its output goes to `reply` or the
 // log as over an exec channel, and its exit status is returned (-1 when the
 // shell gave none).
+// The command runs in a subshell, as over an exec channel each one runs in a
+// shell of its own: its `cd`, `umask`, `set` or `exit` do not reach the
+// commands that follow. The closing parenthesis goes on a line of its own, so
+// a `#` comment in the command cannot swallow it and the end marker after it.
 static int QuoteOnPersistentShell(pConnectSettings cs, const std::string& fullCmd,
                                   char* reply, size_t replylen, bool showWide)
 {
     std::vector<std::string> lines;
     int exitCode = -1;
-    if (!ShellRunPersistentCommand(cs, fullCmd, lines, &exitCode))
+    if (!ShellRunPersistentCommand(cs, "(" + fullCmd + "\n)", lines, &exitCode))
         return -1;
     for (auto& line : lines) {
         StripEscapeSequences(line.data());

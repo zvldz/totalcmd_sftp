@@ -1269,6 +1269,41 @@ int wmain(int argc, wchar_t** argv)
                     slowLogged = slowLogged || g_logLines[i].find(L"it-slow-marker") != std::wstring::npos;
             }
             Check(slowRc == FS_EXEC_OK && slowLogged, "a command silent for longer than 10 s still succeeds");
+
+            // Each command runs in a subshell of the shell, as over an exec
+            // channel in a shell of its own.
+            target = dir;
+            g_plugin.ExecuteFileW(nullptr, target.data(), L"quote umask 0777");
+            const size_t umaskBefore = g_logLines.size();
+            target = dir;
+            const int umaskRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote umask");
+            std::wstring umaskShown;
+            {
+                std::lock_guard<std::mutex> lock(g_logMutex);
+                for (size_t i = umaskBefore; i < g_logLines.size(); ++i) {
+                    std::wstring t = g_logLines[i];
+                    while (!t.empty() && (t.back() == L'\r' || t.back() == L'\n' || t.back() == L' '))
+                        t.pop_back();
+                    if (t.size() == 4 && t.find_first_not_of(L"01234567") == std::wstring::npos)
+                        umaskShown = t;
+                }
+            }
+            Check(umaskRc == FS_EXEC_OK && !umaskShown.empty() && umaskShown != L"0777",
+                  "a command's umask does not reach the next one (" + Narrow(umaskShown) + ")");
+
+            target = dir;
+            const int exitRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote exit 3");
+            const size_t afterBefore = g_logLines.size();
+            target = dir;
+            const int afterRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote echo it-after-exit");
+            bool afterLogged = false;
+            {
+                std::lock_guard<std::mutex> lock(g_logMutex);
+                for (size_t i = afterBefore; i < g_logLines.size(); ++i)
+                    afterLogged = afterLogged || g_logLines[i].find(L"it-after-exit") != std::wstring::npos;
+            }
+            Check(exitRc == FS_EXEC_ERROR && afterRc == FS_EXEC_OK && afterLogged,
+                  "`exit` in a command ends only that command");
         }
         if (mode == L"sftp-openssl") {
             // The checksums above matched with sha256sum out of reach, so

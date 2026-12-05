@@ -30,6 +30,13 @@ This fork started from wesmar's plugin as of 24 March 2026.
   went on running, and closing the shell could stop it halfway. It is now
   waited for as long as the connection lives, with Cancel in the progress
   dialog after two seconds. *Found in a review of numbereleven-a's fork.*
+- **A typed command on a host without exec channels runs on its own.**
+  With shell transfer forced, a command typed in Total Commander ran in the
+  shell the plugin keeps for its transfers: a `umask`, `set -C` or `cd`
+  stayed for every command after it, `exit` closed the shell, and a `#`
+  comment hid the end of the command, so it was never seen to finish. It now
+  runs in a subshell, as each command does over an exec channel. *Found in a
+  review of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 
