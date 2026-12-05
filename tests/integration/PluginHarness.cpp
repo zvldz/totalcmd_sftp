@@ -117,6 +117,8 @@ struct Plugin {
 int g_unexpectedPrompts = 0;
 int g_hostKeyPrompts = 0;
 int g_passphrasePrompts = 0;
+// A proxy password asked for is always cancelled (mode netfail).
+int g_proxyPasswordPrompts = 0;
 // The first passphrase asked for is answered wrong (mode key-cp1251).
 bool g_wrongPassphraseFirst = false;
 int g_messages = 0;
@@ -188,6 +190,19 @@ BOOL WINAPI OnRequest(int, int type, LPCWSTR title, LPCWSTR text, LPWSTR returne
         if (!accept)
             ++g_unexpectedPrompts;
         return accept;
+    }
+    // The proxy password asked for before the connect is answered empty, so
+    // the run reaches the one asked for on the way through the proxy, which
+    // is cancelled.
+    if (type == RT_PasswordFirewall && returned && maxlen > 0) {
+        returned[0] = 0;
+        std::printf("      prompt (proxy password, answered empty): %s\n", Narrow(all).c_str());
+        return TRUE;
+    }
+    if (type == RT_Password && title && std::wcsstr(title, L"proxy password")) {
+        ++g_proxyPasswordPrompts;
+        std::printf("      prompt (proxy password, cancelled): %s\n", Narrow(all).c_str());
+        return FALSE;
     }
     // A key passphrase, when the run supplies one: typed the same way for
     // every key, the plugin works out the bytes the key was protected with.
@@ -796,6 +811,14 @@ int wmain(int argc, wchar_t** argv)
               "an HTTP proxy refusing the password fails the connect, in " + std::to_string(seconds) + " s");
         Check(g_messages > messagesBeforeHttp && g_lastMessage.find(L"HTTP/1.") != std::wstring::npos,
               "the error carries the proxy's status");
+        // No password kept for the proxy user, and Cancel when it is asked
+        // for: the connect ends there, with nothing to report.
+        listed = true;
+        const int messagesBeforeCancel = g_messages;
+        const int proxyPromptsBefore = g_proxyPasswordPrompts;
+        timed(L"\\it-netfail-httpcancel", listed);
+        Check(!listed && g_messages == messagesBeforeCancel && g_proxyPasswordPrompts == proxyPromptsBefore + 1,
+              "Cancel at an HTTP proxy password ends the connect without an error box");
         Check(g_unexpectedPrompts == 0, "no unexpected prompts");
         std::printf("%d passed, %d failed, %d known\n", g_passed, g_failed, g_known);
         return g_failed == 0 ? 0 : 1;

@@ -69,6 +69,10 @@ int SftpConnectProxyHttp(pConnectSettings ConnectSettings, LPCSTR progressbuf, i
                 password = entered.data();
             SecureZeroMemory(entered.data(), entered.size());
             SFTP_LOG("PROXY", "HTTP proxy password asked: answered=%d", answered ? 1 : 0);
+            // Cancel ends the connect here, without a request that could
+            // only be refused and without an error box.
+            if (!answered)
+                return -1;
         }
         // Sized up front: a string that grows reallocates and leaves the
         // credentials behind in the freed buffer, where no wipe reaches.

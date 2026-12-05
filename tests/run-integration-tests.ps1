@@ -278,6 +278,12 @@ user=tester
 privkeyfile=$KeyFile
 proxynr=9
 
+[it-netfail-httpcancel]
+server=ssh:22
+user=tester
+privkeyfile=$KeyFile
+proxynr=10
+
 [proxy]
 proxytype=4
 proxyserver=127.0.0.1:1080
@@ -321,6 +327,11 @@ proxytype=2
 proxyserver=127.0.0.1:8889
 proxyuser=proxyuser
 proxypassword=!
+
+[proxy10]
+proxytype=2
+proxyserver=127.0.0.1:8889
+proxyuser=proxyuser
 
 "@)
 [System.IO.File]::WriteAllText((Join-Path $iniDir 'sftpplug.ini'), $ini.ToString(), [System.Text.UTF8Encoding]::new($false))

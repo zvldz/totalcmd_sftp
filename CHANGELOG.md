@@ -37,6 +37,10 @@ This fork started from wesmar's plugin as of 24 March 2026.
   comment hid the end of the command, so it was never seen to finish. It now
   runs in a subshell, as each command does over an exec channel. *Found in a
   review of numbereleven-a's fork.*
+- **Cancel at an HTTP proxy password cancels.** The password asked for on
+  the way through an HTTP proxy, when none is kept, was sent empty after
+  Cancel, and the proxy's refusal came back as an error box. The connect
+  now ends there. *Found in a review of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 
