@@ -266,6 +266,12 @@ server=127.0.0.1:2292
 user=tester
 privkeyfile=$KeyFile
 
+[it-netfail-silentproxy]
+server=127.0.0.1:2222
+user=tester
+privkeyfile=$KeyFile
+proxynr=11
+
 [it-netfail-socks5pass]
 server=ssh:22
 user=tester
@@ -341,6 +347,10 @@ proxypassword=!
 proxytype=2
 proxyserver=127.0.0.1:8889
 proxyuser=proxyuser
+
+[proxy11]
+proxytype=4
+proxyserver=127.0.0.1:2292
 
 "@)
 [System.IO.File]::WriteAllText((Join-Path $iniDir 'sftpplug.ini'), $ini.ToString(), [System.Text.UTF8Encoding]::new($false))

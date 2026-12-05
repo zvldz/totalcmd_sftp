@@ -163,7 +163,12 @@ void        DeletePasswordFromStore(const std::string& storeName);
 // else is decrypted. Empty when there is none or it cannot be read.
 std::string LoadPlainPassword(const std::string& stored, const std::string& storeName);
 
-// Network helpers (extern "C" so they match libssh2 callback expectations)
+// Network helpers (extern "C" so they match libssh2 callback expectations).
+// Used for the talk with a proxy: they give up after PROXY_IO_IDLE_TIMEOUT_MS
+// without a byte moving, and return SOCKET_IO_CANCELLED on Cancel, which is
+// not an error to report.
+constexpr int PROXY_IO_IDLE_TIMEOUT_MS = 30000;
+constexpr int SOCKET_IO_CANCELLED      = -2;
 extern "C" int mysend(SOCKET s, LPCSTR buf, int len, int flags,
                       LPCSTR progressmessage, int progressstart,
                       int* ploop, SYSTICKS* plasttime);

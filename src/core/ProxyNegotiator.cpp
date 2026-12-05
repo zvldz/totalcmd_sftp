@@ -45,6 +45,9 @@ void PutPort(char* at, unsigned short port) noexcept
     memcpy(at, &network, sizeof(network));
 }
 
+// A failed exchange with the proxy is reported, a cancelled one is not.
+bool Cancelled(int rc) noexcept { return rc == SOCKET_IO_CANCELLED; }
+
 } // namespace
 
 int SftpConnectProxyHttp(pConnectSettings ConnectSettings, LPCSTR progressbuf, int progress, int* ploop, SYSTICKS* plasttime)
@@ -90,20 +93,27 @@ int SftpConnectProxyHttp(pConnectSettings ConnectSettings, LPCSTR progressbuf, i
         SecureZeroMemory(encoded.data(), encoded.size());
     }
     request += "\r\n";
-    mysend(ConnectSettings->sock, request.data(), static_cast<int>(request.size()), 0, progressbuf, progress, ploop, plasttime);
+    const int requestSize = static_cast<int>(request.size());
+    const int sent = mysend(ConnectSettings->sock, request.data(), requestSize, 0, progressbuf, progress, ploop, plasttime);
     SecureZeroMemory(request.data(), request.size());
+    if (sent != requestSize) {
+        if (!Cancelled(sent))
+            ShowErrorId(IDS_VIA_PROXY_CONNECT);
+        return -1;
+    }
 
     // "HTTP/1.x 2xx ...", header lines, then an empty line.
     std::array<char, 16> buf{};
     bool headerEnd = false;
     const int got = myrecv(ConnectSettings->sock, buf.data(), 12, 0, progressbuf, progress, ploop, plasttime);
+    int lastGot = got;
     // The status line's start: "HTTP/1.1 407" says what the proxy thought.
     SFTP_LOG("PROXY", "HTTP proxy answered (%d bytes): '%.12s'", got, got > 0 ? buf.data() : "");
     const std::string status = got == 12 ? std::string(buf.data(), 12) : std::string();
     if (got == 12 && buf[9] == '2') {
         bool lastCr = false;
         bool lastCrLf = false;
-        while (myrecv(ConnectSettings->sock, buf.data(), 1, 0, progressbuf, progress, ploop, plasttime) == 1) {
+        while ((lastGot = myrecv(ConnectSettings->sock, buf.data(), 1, 0, progressbuf, progress, ploop, plasttime)) == 1) {
             if (buf[0] == '\r') {
                 lastCr = true;
                 continue;
@@ -121,6 +131,8 @@ int SftpConnectProxyHttp(pConnectSettings ConnectSettings, LPCSTR progressbuf, i
         }
     }
     if (!headerEnd) {
+        if (Cancelled(lastGot))
+            return -1;
         // The proxy's status, "HTTP/1.1 407" for a refused password, tells
         // more than the plain error.
         const std::string suffix = status.empty() ? std::string() : "\n" + status;
@@ -157,11 +169,18 @@ int SftpConnectProxySocks4(pConnectSettings ConnectSettings, LPCSTR progressbuf,
     if (!numeric)
         memcpy(&buf[kHeaderSize + user.size() + 1], server.c_str(), server.size() + 1);
 
-    mysend(ConnectSettings->sock, buf.data(), static_cast<int>(length), 0, progressbuf, progress, ploop, plasttime);
+    const int sent = mysend(ConnectSettings->sock, buf.data(), static_cast<int>(length), 0, progressbuf, progress, ploop, plasttime);
+    if (sent != static_cast<int>(length)) {
+        if (!Cancelled(sent))
+            ShowErrorId(IDS_VIA_PROXY_CONNECT);
+        return -1;
+    }
     const int got = myrecv(ConnectSettings->sock, buf.data(), 8, 0, progressbuf, progress, ploop, plasttime);
     SFTP_LOG("PROXY", "SOCKS4%s answered (%d bytes): code=0x%02X", numeric ? "" : "A", got,
              got >= 2 ? Byte(buf[1]) : 0);
     if (got != 8 || buf[0] != 0 || Byte(buf[1]) != SOCKS4_GRANTED) {
+        if (Cancelled(got))
+            return -1;
         ShowErrorId(IDS_VIA_PROXY_CONNECT);
         return -1;
     }
@@ -180,12 +199,20 @@ int SftpConnectProxySocks5(pConnectSettings ConnectSettings, int connecttoport, 
     buf[1] = static_cast<char>(user.empty() ? 1 : 2);
     buf[2] = static_cast<char>(SOCKS5_AUTH_NONE);
     buf[3] = static_cast<char>(SOCKS5_AUTH_USERPASS);
-    mysend(ConnectSettings->sock, buf.data(), user.empty() ? 3 : 4, 0, progressbuf, progress, ploop, plasttime);
+    const int greetingSize = user.empty() ? 3 : 4;
+    int sent = mysend(ConnectSettings->sock, buf.data(), greetingSize, 0, progressbuf, progress, ploop, plasttime);
+    if (sent != greetingSize) {
+        if (!Cancelled(sent))
+            ShowErrorId(IDS_VIA_PROXY_CONNECT);
+        return -1;
+    }
     int got = myrecv(ConnectSettings->sock, buf.data(), 2, 0, progressbuf, progress, ploop, plasttime);
     const uint8_t method = Byte(buf[1]);
     SFTP_LOG("PROXY", "SOCKS5 greeting answered (%d bytes): method=0x%02X", got, got == 2 ? method : 0);
     const bool offered = method == SOCKS5_AUTH_NONE || (method == SOCKS5_AUTH_USERPASS && !user.empty());
     if (got != 2 || Byte(buf[0]) != SOCKS5_VERSION || !offered) {
+        if (Cancelled(got))
+            return -1;
         ShowErrorId(IDS_VIA_PROXY_CONNECT);
         return -1;
     }
@@ -203,11 +230,14 @@ int SftpConnectProxySocks5(pConnectSettings ConnectSettings, int connecttoport, 
         buf[2 + user.size()] = static_cast<char>(password.size());
         memcpy(&buf[3 + user.size()], password.data(), password.size());
         const int length = static_cast<int>(3 + user.size() + password.size());
-        mysend(ConnectSettings->sock, buf.data(), length, 0, progressbuf, progress, ploop, plasttime);
+        sent = mysend(ConnectSettings->sock, buf.data(), length, 0, progressbuf, progress, ploop, plasttime);
         SecureZeroMemory(buf.data(), buf.size());
-        got = myrecv(ConnectSettings->sock, buf.data(), 2, 0, progressbuf, progress, ploop, plasttime);
+        got = sent == length
+            ? myrecv(ConnectSettings->sock, buf.data(), 2, 0, progressbuf, progress, ploop, plasttime) : sent;
         SFTP_LOG("PROXY", "SOCKS5 user/password answered (%d bytes): status=0x%02X", got, got == 2 ? Byte(buf[1]) : 0);
         if (got != 2 || buf[1] != 0) {
+            if (Cancelled(got))
+                return -2;
             LoadStr(buf, IDS_SOCKS5PROXYERR);
             ShowError(buf.data());
             return -2;
@@ -255,10 +285,17 @@ int SftpConnectProxySocks5(pConnectSettings ConnectSettings, int connecttoport, 
     PutPort(&buf[length], ConnectSettings->customport);
     length += 2;
 
-    mysend(ConnectSettings->sock, buf.data(), static_cast<int>(length), 0, progressbuf, progress, ploop, plasttime);
+    sent = mysend(ConnectSettings->sock, buf.data(), static_cast<int>(length), 0, progressbuf, progress, ploop, plasttime);
+    if (sent != static_cast<int>(length)) {
+        if (!Cancelled(sent))
+            ShowErrorId(IDS_VIA_PROXY_CONNECT);
+        return -3;
+    }
     got = myrecv(ConnectSettings->sock, buf.data(), 4, 0, progressbuf, progress, ploop, plasttime);
     SFTP_LOG("PROXY", "SOCKS5 connect answered (%d bytes): reply=0x%02X", got, got >= 2 ? Byte(buf[1]) : 0);
     if (got != 4 || Byte(buf[0]) != SOCKS5_VERSION || buf[1] != 0) {
+        if (Cancelled(got))
+            return -3;
         const int reply = got >= 2 ? Byte(buf[1]) : -1;
         switch (reply) {
             case 1: LoadStr(buf, IDS_GENERALSOCKSFAILURE); break;
@@ -287,7 +324,10 @@ int SftpConnectProxySocks5(pConnectSettings ConnectSettings, int connecttoport, 
             remaining = 4 + 2;
             break;
         case SOCKS5_ADDR_DOMAIN:
-            if (myrecv(ConnectSettings->sock, buf.data(), 1, 0, progressbuf, progress, ploop, plasttime) == 1)
+            got = myrecv(ConnectSettings->sock, buf.data(), 1, 0, progressbuf, progress, ploop, plasttime);
+            if (Cancelled(got))
+                return -4;
+            if (got == 1)
                 remaining = Byte(buf[0]) + 2;
             break;
         case SOCKS5_ADDR_IPV6:
@@ -296,9 +336,11 @@ int SftpConnectProxySocks5(pConnectSettings ConnectSettings, int connecttoport, 
         default:
             break;
     }
-    if (remaining == 0 ||
-        myrecv(ConnectSettings->sock, buf.data(), remaining, 0, progressbuf, progress, ploop, plasttime) != remaining) {
-        ShowErrorId(IDS_VIA_PROXY_CONNECT);
+    got = remaining == 0
+        ? 0 : myrecv(ConnectSettings->sock, buf.data(), remaining, 0, progressbuf, progress, ploop, plasttime);
+    if (remaining == 0 || got != remaining) {
+        if (!Cancelled(got))
+            ShowErrorId(IDS_VIA_PROXY_CONNECT);
         return -4;
     }
     return SFTP_OK;

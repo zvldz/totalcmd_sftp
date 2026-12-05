@@ -802,6 +802,13 @@ int wmain(int argc, wchar_t** argv)
         seconds = timed(L"\\it-netfail-silent", listed);
         Check(!listed && seconds < 45,
               "a server that never answers the handshake is given up on, in " + std::to_string(seconds) + " s");
+        // A proxy that takes the connection and never answers: given up on
+        // the same way, with an error.
+        listed = true;
+        const int messagesBeforeSilentProxy = g_messages;
+        seconds = timed(L"\\it-netfail-silentproxy", listed);
+        Check(!listed && seconds < 45 && g_messages > messagesBeforeSilentProxy,
+              "a proxy that never answers is given up on, in " + std::to_string(seconds) + " s");
         // The proxy refuses the user's password: an error naming the proxy,
         // not a hang and not an SSH login attempt.
         listed = true;

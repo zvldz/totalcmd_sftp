@@ -443,21 +443,28 @@ bool WaitForSshIo(pConnectSettings cs, DWORD timeoutMs)
 }
 
 // Sends all `len` bytes; the count on success, SOCKET_ERROR on a socket error
-// or when the user cancels.
+// or when nothing could be sent for PROXY_IO_IDLE_TIMEOUT_MS,
+// SOCKET_IO_CANCELLED when the user cancels.
 extern "C"
 int mysend(SOCKET s, LPCSTR buf, int len, int flags, LPCSTR progressmessage, int progressstart, int * ploop, SYSTICKS * plasttime)
 {
     int sent = 0;
+    SYSTICKS lastMoved = get_sys_ticks();
     while (sent < len) {
         const int ret = send(s, buf + sent, len - sent, flags);
         if (ret > 0) {
             sent += ret;
+            lastMoved = get_sys_ticks();
             continue;
         }
         if (ret == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK)
             return SOCKET_ERROR;
-        if (ProgressLoop(progressmessage, progressstart, progressstart + 10, ploop, plasttime))
+        if (get_ticks_between(lastMoved) > PROXY_IO_IDLE_TIMEOUT_MS) {
+            SFTP_LOG("PROXY", "send: no progress for %d s", PROXY_IO_IDLE_TIMEOUT_MS / 1000);
             return SOCKET_ERROR;
+        }
+        if (ProgressLoop(progressmessage, progressstart, progressstart + 10, ploop, plasttime))
+            return SOCKET_IO_CANCELLED;
         fd_set wfds;
         FD_ZERO(&wfds);
         FD_SET(s, &wfds);
@@ -469,12 +476,15 @@ int mysend(SOCKET s, LPCSTR buf, int len, int flags, LPCSTR progressmessage, int
 }
 
 // Receives exactly `len` bytes; `len` on success. A peer that closes first
-// (recv returns 0) is an error like any other, not a reason to wait on.
+// (recv returns 0) is an error like any other, not a reason to wait on, and
+// so is a peer silent for PROXY_IO_IDLE_TIMEOUT_MS. SOCKET_IO_CANCELLED when
+// the user cancels.
 extern "C"
 int myrecv(SOCKET s, LPSTR buf, int len, int flags, LPCSTR progressmessage, int progressstart, int * ploop, SYSTICKS * plasttime)
 {
     int totallen = len;
     int ret = SOCKET_ERROR;
+    SYSTICKS lastMoved = get_sys_ticks();
     while (true) {
         if (IsSocketReadable(s)) {
             ret = recv(s, buf, len, flags);
@@ -483,6 +493,7 @@ int myrecv(SOCKET s, LPSTR buf, int len, int flags, LPCSTR progressmessage, int 
             if (ret > 0) {
                 buf += ret;
                 len -= ret;
+                lastMoved = get_sys_ticks();
                 continue;
             }
             if (ret == 0)
@@ -490,13 +501,16 @@ int myrecv(SOCKET s, LPSTR buf, int len, int flags, LPCSTR progressmessage, int 
             if (WSAGetLastError() != WSAEWOULDBLOCK)
                 return ret;
         }
+        if (get_ticks_between(lastMoved) > PROXY_IO_IDLE_TIMEOUT_MS) {
+            SFTP_LOG("PROXY", "recv: no answer for %d s", PROXY_IO_IDLE_TIMEOUT_MS / 1000);
+            return SOCKET_ERROR;
+        }
         if (ProgressLoop(progressmessage, progressstart, progressstart + 10, ploop, plasttime))
-            break;   /* User aborted. */
+            return SOCKET_IO_CANCELLED;
         // No Sleep here: IsSocketReadable() above already blocked up to
         // SOCKET_READ_POLL_MS waiting for data; extra Sleep would just be
         // dead wait.
     }
-    return ret;
 }
 
 // ---------------------------------------------------------------------------

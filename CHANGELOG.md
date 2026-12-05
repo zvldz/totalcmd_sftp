@@ -48,10 +48,17 @@ This fork started from wesmar's plugin as of 24 March 2026.
 - **Long values in the connection dialogs are kept whole.** A host, user
   name or key path longer than 259 bytes was cut on OK without a word —
   non-ASCII characters take 2–4 bytes each in UTF-8, so well under 259
-  characters; a key path saved that way then pointed nowhere. The key file
-  browse buttons took no path longer than 259 characters, and a long
-  initial path after the server name was cut on connect. *Found in a
-  review of numbereleven-a's fork.*
+  characters; a key path saved that way then pointed nowhere. *Found in a
+  review of numbereleven-a's fork.* The key file browse buttons took no
+  path longer than 259 characters, and a long initial path after the
+  server name was cut on connect.
+- **A proxy that never answers is given up on.** A proxy that took the
+  connection and then went silent kept the connect waiting until Cancel;
+  it now fails after 30 s without a byte, like the SSH handshake. *Found
+  in a review of numbereleven-a's fork.*
+- **Cancel while the proxy is being talked to shows no error box.** And a
+  request the proxy could not be sent fails at once, without waiting for
+  an answer that cannot come.
 
 ## 10.4.0.0 — 2026-12-03
 
