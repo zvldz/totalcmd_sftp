@@ -59,6 +59,10 @@ This fork started from wesmar's plugin as of 24 March 2026.
 - **Cancel while the proxy is being talked to shows no error box.** And a
   request the proxy could not be sent fails at once, without waiting for
   an answer that cannot come.
+- **Reconnecting the SFTP channel no longer spins.** Closing the old
+  channel retried without waiting on the connection, keeping a CPU core
+  busy for up to 2 s when the server did not answer. *Found in a review
+  of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 

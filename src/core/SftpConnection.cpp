@@ -1082,6 +1082,8 @@ bool ReconnectSFTPChannelIfNeeded(pConnectSettings ConnectSettings)
         if (ConnectSettings->sftpsession) {
             do {
                 rc=ConnectSettings->sftpsession->shutdown();
+                if (rc == LIBSSH2_ERROR_EAGAIN)
+                    WaitForSshIo(ConnectSettings);
             } while (rc == LIBSSH2_ERROR_EAGAIN && get_ticks_between(starttime) < RECONNECT_SFTP_TIMEOUT_MS);
             ConnectSettings->sftpsession.reset();
             ++ConnectSettings->sftpGeneration;
