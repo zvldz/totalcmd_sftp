@@ -692,10 +692,21 @@ int SftpAuthPubKeyOn(const SshAuthTarget& target, LPCSTR /*progressbuf*/, int pr
         }
         return rc;
     };
-    // Both errors are raised while reading the key, before the server is
-    // asked: the passphrase did not open it.
-    const auto keyNotOpened = [](int rc) {
-        return rc == LIBSSH2_ERROR_KEYFILE_AUTH_FAILED || rc == LIBSSH2_ERROR_FILE;
+    // Without a public key file the key is read before the server is asked,
+    // and a passphrase that does not open it gives one of the first two
+    // errors. With one the server is asked first and the key is read only to
+    // sign; a failure there comes back as PUBLICKEY_UNVERIFIED with libssh2's
+    // "Callback returned error", told apart from a refused signature by that
+    // text.
+    const auto keyNotOpened = [&](int rc) {
+        if (rc == LIBSSH2_ERROR_KEYFILE_AUTH_FAILED || rc == LIBSSH2_ERROR_FILE)
+            return true;
+        if (rc != LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED || pubData.empty())
+            return false;
+        char* errMsg = nullptr;
+        int errLen = 0;
+        target.session->lastError(&errMsg, &errLen, false);
+        return errMsg && strcmp(errMsg, "Callback returned error") == 0;
     };
     // A key that would not open with the passphrase as typed gets the same
     // passphrase in the system codepage, as Windows tools encrypt with it.
@@ -739,7 +750,8 @@ int SftpAuthPubKeyOn(const SshAuthTarget& target, LPCSTR /*progressbuf*/, int pr
     if (target.keyOpened)
         *target.keyOpened = keyOpenedWithPassphrase;
     if (auth) {
-        if (auth == LIBSSH2_ERROR_AUTHENTICATION_FAILED || auth == LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED)
+        if ((auth == LIBSSH2_ERROR_AUTHENTICATION_FAILED || auth == LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED) &&
+            !keyNotOpened(auth))
             AUTH_LOG("The server refused the key (user=%s): not in its authorized_keys, or not readable there",
                      target.user.c_str());
         cleanupConvertedIfNeeded();

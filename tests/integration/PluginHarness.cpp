@@ -116,6 +116,9 @@ struct Plugin {
 // ---------------------------------------------------------------------------
 int g_unexpectedPrompts = 0;
 int g_hostKeyPrompts = 0;
+int g_passphrasePrompts = 0;
+// The first passphrase asked for is answered wrong (mode key-cp1251).
+bool g_wrongPassphraseFirst = false;
 int g_messages = 0;
 std::wstring g_lastMessage;
 bool g_verbose = false;
@@ -191,8 +194,10 @@ BOOL WINAPI OnRequest(int, int type, LPCWSTR title, LPCWSTR text, LPWSTR returne
     wchar_t passphrase[128] = {};
     if (type == RT_Password && returned && maxlen > 0 &&
         GetEnvironmentVariableW(L"SFTP_IT_PASSPHRASE", passphrase, 128) > 0) {
-        wcsncpy_s(returned, static_cast<size_t>(maxlen), passphrase, _TRUNCATE);
-        std::printf("      prompt (passphrase, answered): %s\n", Narrow(all).c_str());
+        const bool wrong = g_wrongPassphraseFirst && g_passphrasePrompts == 0;
+        ++g_passphrasePrompts;
+        wcsncpy_s(returned, static_cast<size_t>(maxlen), wrong ? L"wrong" : passphrase, _TRUNCATE);
+        std::printf("      prompt (passphrase, answered%s): %s\n", wrong ? " wrong" : "", Narrow(all).c_str());
         return TRUE;
     }
     if (type == RT_MsgOK) {
@@ -486,6 +491,9 @@ int wmain(int argc, wchar_t** argv)
     // PHP Agent: a transport without Unix permissions, so no chmod checks.
     const bool phpMode = mode.rfind(L"php", 0) == 0;
     g_verbose = EnvIs(L"SFTP_IT_VERBOSE", L"1");
+    // This key comes with its .pub: the server is asked before the key is
+    // read, so a wrong passphrase shows only when it is used to sign.
+    g_wrongPassphraseFirst = mode == L"key-cp1251";
 
     for (auto& c : remoteBase)
         if (c == L'/') c = L'\\';
@@ -1005,6 +1013,10 @@ int wmain(int argc, wchar_t** argv)
     ListDir(root, listed);
     if (!Check(listed && g_unexpectedPrompts == 0, "connect and list " + Narrow(remoteBase)))
         return 1;
+
+    if (g_wrongPassphraseFirst)
+        Check(g_passphrasePrompts >= 2, "a wrong key passphrase is asked for again (" +
+              std::to_string(g_passphrasePrompts) + " prompts)");
 
     if (mode == L"postcmd") {
         // The command's output reaches the log as whole lines, a Cyrillic

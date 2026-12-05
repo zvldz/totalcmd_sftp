@@ -49,7 +49,9 @@ php, php74 (default: all).
              out, renamed and deleted, with an in-memory password manager
   key-*      a key whose passphrase is a Cyrillic word, stored as UTF-8 or
              as cp1251 bytes; the second only means something where the
-             ANSI code page is 1251
+             ANSI code page is 1251; the cp1251 one comes with its .pub
+             and is first given a wrong passphrase, which has to be
+             asked for again
   pass-store the password kept in Total Commander's password manager ("!")
   jump-*     through the jump host: with a key, with its password in the
              password manager, and named by a reference to another session
@@ -161,7 +163,7 @@ $overrides = @{
     'key-utf8'   = @{ scpfordata = '0'; scponly = '0'; shelltransfer = '0'; shelltransferforce = '0'; unixlinebreaks = '0'
                       privkeyfile = $KeyFileUtf8 }
     'key-cp1251' = @{ scpfordata = '0'; scponly = '0'; shelltransfer = '0'; shelltransferforce = '0'; unixlinebreaks = '0'
-                      privkeyfile = $KeyFileCp1251 }
+                      privkeyfile = $KeyFileCp1251; pubkeyfile = "$KeyFileCp1251.pub" }
     secrets      = @{}
     magic        = @{}
     imports      = @{}

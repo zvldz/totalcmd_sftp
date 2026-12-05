@@ -15,6 +15,16 @@ This fork started from wesmar's plugin as of 24 March 2026.
   handling and the AES-SIV modes, which SSH does not reach; taken to stay
   current rather than for a known exposure.
 
+### Fixes
+
+- **A wrong key passphrase is asked for again when the key comes with its
+  .pub.** With the public key file set, the server is asked about the key
+  before it is opened, and a passphrase that does not open it showed only
+  when signing. That was taken for a refused key: the passphrase was not
+  asked again, the system-codepage retry was skipped, and a stored secret
+  was held back as if it were the passphrase. *Found in a review of
+  numbereleven-a's fork.*
+
 ## 10.4.0.0 — 2026-12-03
 
 Fixes and improvements taken over from
