@@ -63,6 +63,11 @@ This fork started from wesmar's plugin as of 24 March 2026.
   channel retried without waiting on the connection, keeping a CPU core
   busy for up to 2 s when the server did not answer. *Found in a review
   of numbereleven-a's fork.*
+- **A connection lost during a command no longer keeps a CPU core busy.**
+  A typed command, or a listing in shell mode, kept reading the dead
+  connection in a tight loop — a command until Cancel, a listing until
+  its time ran out. It now fails at once. *Found in a review of
+  numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 

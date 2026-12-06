@@ -525,10 +525,11 @@ bool ScpReadCommandOutput(pConnectSettings cs, const char* endMarker,
     bool gotEnd = false;
 
     for (;;) {
+        bool broken = false;
         if (!ReadChannelLine(cs->scpShellChannel.get(),
                              line.data(), line.size() - 1,
-                             cs->scpShellMsgBuf, cs->scpShellErrBuf, cs->sock, 1000, 1000)) {
-            if (cs->scpShellChannel->eof() || EscapePressed())
+                             cs->scpShellMsgBuf, cs->scpShellErrBuf, cs->sock, 1000, 1000, &broken)) {
+            if (broken || cs->scpShellChannel->eof() || EscapePressed())
                 break;
             const auto quiet = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - lastLine).count();
@@ -588,8 +589,10 @@ bool ScpReadCommandOutput(pConnectSettings cs, const char* endMarker,
 
 bool ReadChannelLine(ISshChannel* channel, char* line, size_t lineLen,
                      std::string& msgbuf, std::string& errbuf, SOCKET sock,
-                     DWORD idleTimeoutMs, DWORD totalTimeoutMs)
+                     DWORD idleTimeoutMs, DWORD totalTimeoutMs, bool* broken)
 {
+    if (broken)
+        *broken = false;
     const auto start = std::chrono::steady_clock::now();
     auto lastData = start;
     bool endReceived = false;
@@ -641,6 +644,14 @@ bool ReadChannelLine(ISshChannel* channel, char* line, size_t lineLen,
             StripEscapeSequences(line);
             msgbuf.erase(0, pos + 1);
             return true;
+        }
+
+        // A read that fails (not EAGAIN) means the connection is gone: what
+        // is buffered is handed out like at EOF, nothing more will come.
+        if (rc < 0 && rc != LIBSSH2_ERROR_EAGAIN) {
+            if (broken)
+                *broken = true;
+            endReceived = true;
         }
 
         // EOF was seen before these reads, so all the output is already in
@@ -881,8 +892,9 @@ int SftpQuoteCommand2W(pConnectSettings cs, LPCWSTR remotedir, LPCWSTR cmd,
     // waited for in short steps for as long as its channel is open, with
     // Total Commander's progress dialog to cancel it from.
     while (true) {
+        bool broken = false;
         if (ReadChannelLine(channel.get(), linebuf.data(), linebuf.size() - 1,
-                            msgbuf, errbuf, cs->sock, 2000, 2000)) {
+                            msgbuf, errbuf, cs->sock, 2000, 2000, &broken)) {
             StripEscapeSequences(linebuf.data());
             if (!reply) {
                 std::array<wchar_t, 4096> wline{};
@@ -893,7 +905,7 @@ int SftpQuoteCommand2W(pConnectSettings cs, LPCWSTR remotedir, LPCWSTR cmd,
                     strlcat(reply, "\r\n", replylen);
                 strlcat(reply, linebuf.data(), replylen);
             }
-        } else if (channel->eof() || IsSocketError(cs->sock)) {
+        } else if (broken || channel->eof() || IsSocketError(cs->sock)) {
             break;
         }
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(

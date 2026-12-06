@@ -323,11 +323,15 @@ bool ShellRunPersistentCommand(pConnectSettings cs, const std::string& command,
 // status there has no other way to report it, since the line is not part of
 // the output.
 bool  ScpReadCommandOutput(pConnectSettings cs, const char* endMarker, std::vector<std::string>& outLines, DWORD timeoutMs, const char* beginMarker = nullptr, std::string* endLineOut = nullptr);
+// One line of a channel's output. `broken`, when given, is set when the
+// channel fails to read (the connection is gone): no line can come any more,
+// and a caller that keeps waiting is told to stop.
 bool  ReadChannelLine(ISshChannel* channel,
                       char* line, size_t linelen,
                       std::string& msgbuf, std::string& errbuf,
                       SOCKET sock = INVALID_SOCKET,
                       DWORD idleTimeoutMs  = 10000,
-                      DWORD totalTimeoutMs = 45000);
+                      DWORD totalTimeoutMs = 45000,
+                      bool* broken = nullptr);
 
 int  SftpQuoteCommand2W(pConnectSettings ConnectSettings, LPCWSTR remotedir, LPCWSTR cmd, LPSTR reply, size_t replylen);

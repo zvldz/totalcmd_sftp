@@ -187,10 +187,11 @@ static bool ShellExecPersistentProcessLines(
             return ReadChannelLine(cs->scpShellChannel.get(), line.data(), line.size() - 1,
                                    cs->scpShellMsgBuf, cs->scpShellErrBuf, cs->sock);
         while (true) {
+            bool broken = false;
             if (ReadChannelLine(cs->scpShellChannel.get(), line.data(), line.size() - 1,
-                                cs->scpShellMsgBuf, cs->scpShellErrBuf, cs->sock, 1000, 1000))
+                                cs->scpShellMsgBuf, cs->scpShellErrBuf, cs->sock, 1000, 1000, &broken))
                 return true;
-            if (cs->scpShellChannel->eof() || IsSocketError(cs->sock))
+            if (broken || cs->scpShellChannel->eof() || IsSocketError(cs->sock))
                 return false;
             if (get_ticks_between(waitStart) > static_cast<int>(kUntimedProgressStartMs) &&
                 ProgressLoop("QUOTE", 0, 100, &progressLoop, &progressTime))

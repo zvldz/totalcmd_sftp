@@ -1351,6 +1351,23 @@ int wmain(int argc, wchar_t** argv)
             Check(exitRc == FS_EXEC_ERROR && afterRc == FS_EXEC_OK && afterLogged,
                   "`exit` in a command ends only that command");
         }
+        if (mode == L"sftp" || mode == L"shell" || mode == L"shell-noisy") {
+            // The connection dies while a command runs (its sshd is killed):
+            // the command fails at once rather than waiting on a dead socket,
+            // and the next one connects again. Over an exec channel (sftp)
+            // and on the persistent shell.
+            target = dir;
+            const ULONGLONG dropStart = GetTickCount64();
+            const int dropRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote kill -9 $PPID");
+            const ULONGLONG dropSeconds = (GetTickCount64() - dropStart) / 1000;
+            target = dir;
+            const int againRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote echo it-after-drop");
+            Check(dropRc == FS_EXEC_ERROR && dropSeconds < 15,
+                  "a connection lost during a command fails it, in " + std::to_string(dropSeconds) + " s");
+            // The next command finds the connection dead and connects again,
+            // but is not run on the new connection.
+            Known(againRc == FS_EXEC_OK, "the next command runs on a new connection");
+        }
         if (mode == L"sftp-openssl") {
             // The checksums above matched with sha256sum out of reach, so
             // openssl made them: the plugin knows no third tool.
