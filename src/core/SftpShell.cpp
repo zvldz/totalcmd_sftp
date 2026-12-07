@@ -887,6 +887,7 @@ int SftpQuoteCommand2W(pConnectSettings cs, LPCWSTR remotedir, LPCWSTR cmd,
     const auto start = std::chrono::steady_clock::now();
     int loop = 0;
     auto lasttime = get_sys_ticks();
+    bool lost = false;
 
     // A command may run long without a word — a `cp` of a large file. It is
     // waited for in short steps for as long as its channel is open, with
@@ -906,6 +907,7 @@ int SftpQuoteCommand2W(pConnectSettings cs, LPCWSTR remotedir, LPCWSTR cmd,
                 strlcat(reply, linebuf.data(), replylen);
             }
         } else if (broken || channel->eof() || IsSocketError(cs->sock)) {
+            lost = broken;
             break;
         }
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -919,7 +921,8 @@ int SftpQuoteCommand2W(pConnectSettings cs, LPCWSTR remotedir, LPCWSTR cmd,
     // or `cp` for a success. The status arrives after the output ends and
     // before the channel closes.
     if (!channel->eof()) {
-        SFTP_LOG("SHELL", "Quote command cancelled before it finished");
+        SFTP_LOG("SHELL", lost ? "Quote command: connection lost"
+                               : "Quote command cancelled before it finished");
         return -1;
     }
     if (WaitForOperation([&] { return channel->waitClosed(); }, kShellCloseTimeoutMs, cs) != 0) {

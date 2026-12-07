@@ -1364,9 +1364,9 @@ int wmain(int argc, wchar_t** argv)
             const int againRc = g_plugin.ExecuteFileW(nullptr, target.data(), L"quote echo it-after-drop");
             Check(dropRc == FS_EXEC_ERROR && dropSeconds < 15,
                   "a connection lost during a command fails it, in " + std::to_string(dropSeconds) + " s");
-            // The next command finds the connection dead and connects again,
-            // but is not run on the new connection.
-            Known(againRc == FS_EXEC_OK, "the next command runs on a new connection");
+            // The next command finds the connection dead, connects again
+            // and runs on the new connection.
+            Check(againRc == FS_EXEC_OK, "the next command runs on a new connection");
         }
         if (mode == L"sftp-openssl") {
             // The checksums above matched with sha256sum out of reach, so

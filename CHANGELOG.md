@@ -68,6 +68,9 @@ This fork started from wesmar's plugin as of 24 March 2026.
   connection in a tight loop — a command until Cancel, a listing until
   its time ran out. It now fails at once. *Found in a review of
   numbereleven-a's fork.*
+- **A command typed after the connection was lost runs again.** It found
+  the connection dead and failed without a word; the next listing was the
+  first to connect again. It now connects again first, as a listing does.
 
 ## 10.4.0.0 — 2026-12-03
 
