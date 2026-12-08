@@ -285,12 +285,24 @@ bool RefuseIfDependencyBlocks(const std::string& cacheSection)
 // transfer thread would use. Like listing, a transfer connects on demand: a
 // copy between two plugin panels runs in one panel's thread while the other
 // panel's session lives in its own.
+//
+// A connection that died since the last call (the server went down, or a
+// command took it with it) is opened again first, as a listing does. Not
+// while a listing still holds it. A failed reconnect leaves the transfer to
+// fail on its own.
 static pConnectSettings ResolveTransferSession(LPCWSTR RemoteName,
                                                LPWSTR relativeOut, size_t maxlen)
 {
     if (pConnectSettings serverid =
             GetServerIdAndRelativePathFromPathW(RemoteName, relativeOut, maxlen))
     {
+        if (serverid->openFindHandles == 0 && !IsLanPairTransport(serverid) &&
+            !IsSessionAlive(serverid)) {
+            ShowStatusId(IDS_LOG_RECONNECT, nullptr, true);
+            SftpCloseConnection(serverid);
+            Sleep(RECONNECT_SLEEP_MS);
+            SftpConnect(serverid);
+        }
         return serverid;
     }
 

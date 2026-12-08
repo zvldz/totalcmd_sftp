@@ -1381,6 +1381,33 @@ int wmain(int argc, wchar_t** argv)
             // and runs on the new connection.
             Check(againRc == FS_EXEC_OK, "the next command runs on a new connection");
         }
+        if (mode == L"scponly" || mode == L"shell") {
+            // The connection dies and the next step is a transfer, with no
+            // listing in between: the transfer finds the connection dead,
+            // connects again and copies the file. An upload, then a download.
+            const std::string payload = RandomBytes(50000, 11);
+            WriteFileBytes(local + L"drop-up.bin", payload);
+            target = dir;
+            g_plugin.ExecuteFileW(nullptr, target.data(), L"quote kill -9 $PPID");
+            const ULONGLONG putStart = GetTickCount64();
+            const int putRc = g_plugin.PutFileW((local + L"drop-up.bin").c_str(), (dir + L"\\drop.bin").c_str(),
+                                                FS_COPYFLAGS_OVERWRITE);
+            const ULONGLONG putSeconds = (GetTickCount64() - putStart) / 1000;
+            Check(putRc == FS_FILE_OK && putSeconds < 15,
+                  "an upload after a lost connection connects again, in " + std::to_string(putSeconds) + " s");
+
+            RemoteInfoStruct ri = InfoFor(dir, L"drop.bin");
+            const std::wstring down = local + L"drop-down.bin";
+            DeleteFileW(down.c_str());
+            target = dir;
+            g_plugin.ExecuteFileW(nullptr, target.data(), L"quote kill -9 $PPID");
+            const ULONGLONG getStart = GetTickCount64();
+            const int getRc = g_plugin.GetFileW((dir + L"\\drop.bin").c_str(), const_cast<LPWSTR>(down.c_str()), 0, &ri);
+            const ULONGLONG getSeconds = (GetTickCount64() - getStart) / 1000;
+            Check(getRc == FS_FILE_OK && getSeconds < 15 && Sha256File(down) == Sha256File(local + L"drop-up.bin"),
+                  "a download after a lost connection connects again, in " + std::to_string(getSeconds) + " s");
+            g_plugin.DeleteFileW((dir + L"\\drop.bin").c_str());
+        }
         if (mode == L"sftp-openssl") {
             // The checksums above matched with sha256sum out of reach, so
             // openssl made them: the plugin knows no third tool.

@@ -81,6 +81,10 @@ This fork started from wesmar's plugin as of 24 March 2026.
   the proxy's refusal was all that came of it. The password is now asked
   for when the proxy wants one — a proxy that takes no authentication asks
   nothing — and Cancel there ends the connect without an error box.
+- **A copy after a lost connection connects again.** When the connection
+  had died since the last step, an upload or download failed at once, and
+  only the next listing connected again. It now connects again first, as a
+  listing does. Over SCP-only and shell transfers too.
 
 ## 10.4.0.0 — 2026-12-03
 
