@@ -150,11 +150,9 @@ bool SendChannelCommandNoEof([[maybe_unused]] ISshSession* session, ISshChannel*
         tempCtx.sock = sock;
         waitCtx = &tempCtx;
     }
-    int rc = WaitForOperation([&] { return channel->exec(command); }, SSH_AUTH_STAGE_TIMEOUT_MS, waitCtx);
-    if (rc < 0)
-        return false;
-
-    rc = WaitForOperation([&] { return channel->flush(); }, SSH_AUTH_STAGE_TIMEOUT_MS, waitCtx);
+    // No flush after it: libssh2's flush discards data already received on
+    // the channel, which can be the start of the command's output.
+    const int rc = WaitForOperation([&] { return channel->exec(command); }, SSH_AUTH_STAGE_TIMEOUT_MS, waitCtx);
     return rc >= 0;
 }
 

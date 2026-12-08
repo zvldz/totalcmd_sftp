@@ -85,6 +85,10 @@ This fork started from wesmar's plugin as of 24 March 2026.
   had died since the last step, an upload or download failed at once, and
   only the next listing connected again. It now connects again first, as a
   listing does. Over SCP-only and shell transfers too.
+- **No lost start of a command's output.** Right after starting a command
+  the plugin cleared the channel, which with a fast server could throw away
+  the first lines of the answer — the locale probe, the login-script check
+  or a quoted command. *Found in a review of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 
