@@ -185,6 +185,9 @@ struct JmpKbdCtx {
     // The user cancelled a prompt or the progress dialog: nothing more is
     // asked, and the failed connect is not reported.
     bool               cancelled = false;
+    // A password the user typed at a password prompt (not a one-time code):
+    // kept for the reconnects of this connection once the login succeeds.
+    std::string        typed;
 };
 
 // Keyboard-interactive callback for jump host: the stored password answers
@@ -226,10 +229,17 @@ extern "C" static void jmp_kbd_callback(
             const std::string prompt(reinterpret_cast<LPCSTR>(prompts[i].text), prompts[i].length);
             ShowStatusId(IDS_LOG_REQUEST_PASS, nullptr, true);
             if (RequestProcI(PluginNumber, RT_Password, ctx->title.c_str(), prompt.c_str(),
-                             answer.data(), static_cast<int>(answer.size() - 1)))
+                             answer.data(), static_cast<int>(answer.size() - 1))) {
                 pw = answer.data();
-            else
+                std::string lowerPrompt = prompt;
+                _strlwr_s(lowerPrompt.data(), lowerPrompt.size() + 1);
+                if (pw[0] && PromptLooksLikePasswordRequest(lowerPrompt.c_str())) {
+                    SecureZeroMemory(ctx->typed.data(), ctx->typed.size());
+                    ctx->typed = pw;
+                }
+            } else {
                 ctx->cancelled = true;
+            }
             ctx->promptDone = get_sys_ticks();
             SFTP_LOG("JUMP", "kbd prompt %d: asked the user, answered=%d", i + 1, pw[0] ? 1 : 0);
         }
@@ -547,8 +557,10 @@ static bool AuthJumpHost(
 
     // No stored password, but the server takes one: ask, as for the target.
     // The answer is kept for the reconnects of this connection and never saved.
+    // Asked up front only for the password method: keyboard-interactive asks
+    // with the server's own prompt, a one-time code included.
     if ((canPassword || canKbd) && jump.password.empty()) {
-        if (cs->jump_entered_password.empty()) {
+        if (cs->jump_entered_password.empty() && canPassword) {
             std::array<char, 256> buf{};
             const std::string title = std::format("Jump host password for {}@{}", jump.user, jump.host);
             ShowStatusId(IDS_LOG_REQUEST_PASS, nullptr, true);
@@ -631,7 +643,8 @@ static bool AuthJumpHost(
     // prompt goes to the user.
     if (kbdCtx && passwordRefused)
         kbdCtx->sent = true;
-    if (canKbd && !cancelled && !jump.password.empty()) {
+    // Without a password every prompt is put to the user.
+    if (canKbd && !cancelled) {
         ShowStatusId(IDS_LOG_JUMP_KBD_TRY, nullptr, true);
         int r = LIBSSH2_ERROR_EAGAIN;
         const SYSTICKS authStart = get_sys_ticks();
@@ -653,6 +666,12 @@ static bool AuthJumpHost(
                 break;
         }
         SFTP_LOG("JUMP", "Keyboard-interactive auth rc=%d", r);
+        if (kbdCtx && r == LIBSSH2_ERROR_NONE && cs->jump_entered_password.empty() && !kbdCtx->typed.empty())
+            cs->jump_entered_password = kbdCtx->typed;
+        if (kbdCtx) {
+            SecureZeroMemory(kbdCtx->typed.data(), kbdCtx->typed.size());
+            kbdCtx->typed.clear();
+        }
         if (r == LIBSSH2_ERROR_NONE) {
             ShowStatusId(IDS_LOG_JUMP_KBD_OK, nullptr, true);
             return true;

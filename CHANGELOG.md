@@ -96,6 +96,13 @@ This fork started from wesmar's plugin as of 24 March 2026.
   Windows codepage. Before, a Windows server or a Linux one with no locale
   set got the codepage, and non-ASCII names came out garbled. A saved
   setting is left as it is. *Found in a review of numbereleven-a's fork.*
+- **A jump host that asks for a one-time code asks only for it.** With no
+  password kept and a jump host that logs in by keyboard-interactive only,
+  the plugin first asked for a "Jump host password" the server never takes,
+  and Cancel there ended the connect. The password is asked for up front
+  only where the server takes one; otherwise each prompt comes with the
+  server's own text, and a password typed at one is kept for the
+  reconnects of that connection.
 
 ## 10.4.0.0 — 2026-12-03
 
