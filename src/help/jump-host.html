@@ -60,6 +60,7 @@
   <li>the target host can use another user/key/password</li>
   <li>each side has its own fingerprint verification</li>
 </ul>
+<p>With no jump-host password kept, it is asked for on connect when the jump host takes passwords. A jump host that logs in by keyboard-interactive only (a one-time code, say) asks nothing up front: each of its prompts is shown with the server's own text. A password typed at either is kept in memory for the reconnects of that connection, never saved; a one-time code is not kept.</p>
 
 <h2>Fingerprint handling</h2>
 <ul>

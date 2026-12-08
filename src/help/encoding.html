@@ -10,8 +10,7 @@
 
 <p>Set in the session's connection settings:</p>
 <ul>
-  <li><b>Auto-detect</b> (default): after login the plugin runs <code>echo $LC_ALL $LC_CTYPE $LANG</code>, then <code>locale</code>. A value naming <code>UTF-8</code> or <code>utf8</code> (any case, e.g. <code>en_US.utf8</code>) means UTF-8; otherwise the Windows ANSI codepage is used. The result is saved in the session, so the check runs once.</li>
-  <li>A system with no locale variables and no <code>locale</code> command (busybox on a camera or router) is taken as UTF-8.</li>
+  <li><b>Auto-detect</b> (default): a server that names itself in its SSH banner as one that always uses UTF-8 (OpenSSH for Windows, Bitvise, Rebex, FileZilla, SFTPGo, CrushFTP and the like) is taken as UTF-8 at once. Otherwise the plugin runs <code>echo $LC_ALL $LC_CTYPE $LANG</code>, then <code>locale</code>: a value naming <code>UTF-8</code> or <code>utf8</code> (any case, e.g. <code>en_US.utf8</code>) means UTF-8, and one naming a legacy charset (KOI8-R, ISO-8859-x, CP1251, EUC, Shift_JIS, GBK, Big5 and the like) means the Windows ANSI codepage. Anything else — <code>C</code>, <code>POSIX</code>, no locale at all, busybox without <code>locale</code>, a Windows shell that does not expand the variables — is taken as UTF-8. The result is saved in the session, so the check runs once; a value already saved is not checked again.</li>
   <li>An account that runs no commands at all (SFTP only) uses UTF-8 for that connection; nothing is saved, and the next connection checks again.</li>
   <li><b>UTF-8:</b> always UTF-8.</li>
   <li><b>A codepage:</b> ANSI (local), ASCII/DOS (OEM), MacOS, Windows 1250&ndash;1258, 932 (Japanese), 936 (Simplified Chinese), 949 (Korean), 950 (Traditional Chinese), 874 (Thai), 437 and 850 (DOS), 20866 (KOI8-R).</li>
