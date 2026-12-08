@@ -71,6 +71,11 @@ This fork started from wesmar's plugin as of 24 March 2026.
 - **A command typed after the connection was lost runs again.** It found
   the connection dead and failed without a word; the next listing was the
   first to connect again. It now connects again first, as a listing does.
+- **libssh2: no leak on a packet that fails to decrypt.** With
+  chacha20-poly1305 or AES-GCM a packet that failed to decrypt left its
+  buffer behind; the connection ends then, but the memory stayed taken
+  until Total Commander closed. It is freed now. *Found in a review of
+  numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 

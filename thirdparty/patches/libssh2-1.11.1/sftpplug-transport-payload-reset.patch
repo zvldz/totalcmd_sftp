@@ -1,4 +1,4 @@
-From: zvldz (two of the five sites first fixed by numbereleven-a)
+From: zvldz (three of the six sites first fixed by numbereleven-a)
 Subject: [PATCH] transport: reset the packet buffer after freeing it on error
 
 When decryption, decompression or a bounds check fails, fullpacket() and
@@ -6,9 +6,12 @@ _libssh2_transport_read() free p->payload and return, leaving the pointer
 and p->total_num set. libssh2_session_free() frees session->packet.payload
 again whenever total_num is non-zero, so a corrupt or hostile stream ends
 in a double free. The pointer and the size are cleared with the buffer.
+
+A failed decryption of a whole packet (chacha20-poly1305, AES-GCM) clears
+total_num, after which nothing frees the buffer: it is freed there as well.
 ---
 diff --git a/src/transport.c b/src/transport.c
-index 35c2baf..b71189a 100644
+index 35c2baf..c319915 100644
 --- a/src/transport.c
 +++ b/src/transport.c
 @@ -160,6 +160,8 @@ decrypt(LIBSSH2_SESSION * session, unsigned char *source,
@@ -51,7 +54,17 @@ index 35c2baf..b71189a 100644
                          return LIBSSH2_ERROR_OUT_OF_BOUNDARY;
                      }
                  }
-@@ -860,6 +869,8 @@ int _libssh2_transport_read(LIBSSH2_SESSION * session)
+@@ -809,6 +818,9 @@ int _libssh2_transport_read(LIBSSH2_SESSION * session)
+ 
+                 if(rc != LIBSSH2_ERROR_NONE) {
+                     p->total_num = 0;   /* no packet buffer available */
++                    if(p->payload)
++                        LIBSSH2_FREE(session, p->payload);
++                    p->payload = NULL;
+                     return rc;
+                 }
+ 
+@@ -860,6 +872,8 @@ int _libssh2_transport_read(LIBSSH2_SESSION * session)
              else {
                  if(p->payload)
                      LIBSSH2_FREE(session, p->payload);
