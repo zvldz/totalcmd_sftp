@@ -89,6 +89,13 @@ This fork started from wesmar's plugin as of 24 March 2026.
   the plugin cleared the channel, which with a fast server could throw away
   the first lines of the answer — the locale probe, the login-script check
   or a quoted command. *Found in a review of numbereleven-a's fork.*
+- **File names on Windows servers and under a C locale are read as
+  UTF-8.** A server that names itself OpenSSH for Windows, Bitvise, Rebex,
+  SFTPGo and the like is taken as UTF-8 at once; elsewhere only a locale
+  that names a legacy charset (KOI8-R, ISO-8859, CP1251, …) keeps the
+  Windows codepage. Before, a Windows server or a Linux one with no locale
+  set got the codepage, and non-ASCII names came out garbled. A saved
+  setting is left as it is. *Found in a review of numbereleven-a's fork.*
 
 ## 10.4.0.0 — 2026-12-03
 

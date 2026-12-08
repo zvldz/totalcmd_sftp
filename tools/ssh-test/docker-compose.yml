@@ -13,6 +13,7 @@
 # ssh-hk     port 2224, whose host key a test replaces mid-run
 # ssh-internal  port 2226, SFTP as internal-sftp: no shell, so the login
 #            script of user noisy reaches scp but not SFTP
+# ssh-win    port 2227, naming itself OpenSSH_for_Windows in its banner
 # proxy      SOCKS5 on 1080 (open) and 1081 (proxyuser / proxypass), SOCKS4
 #            and SOCKS4A on 1082, HTTP CONNECT on 8888 (open) and 8889
 #            (proxyuser / proxypass); they reach the server as ssh:22, and
@@ -50,6 +51,13 @@ services:
       INTERNAL_SFTP: "1"
     ports:
       - "127.0.0.1:2226:22"
+
+  ssh-win:
+    <<: *ssh
+    environment:
+      VERSION_ADDENDUM: "OpenSSH_for_Windows"
+    ports:
+      - "127.0.0.1:2227:22"
 
   proxy:
     build:

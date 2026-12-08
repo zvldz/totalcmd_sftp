@@ -860,6 +860,28 @@ int wmain(int argc, wchar_t** argv)
         return g_failed == 0 ? 0 : 1;
     }
 
+    if (mode == L"utf8-detect") {
+        // Sessions with no utf8= of their own: the connect detects it and
+        // keeps the answer in the INI.
+        const std::wstring iniPath = iniDir + L"\\sftpplug.ini";
+        const auto detected = [&](const wchar_t* session) {
+            bool listedUtf8 = false;
+            ListDir(std::wstring(L"\\") + session, listedUtf8);
+            wchar_t buf[16] = {};
+            GetPrivateProfileStringW(session, L"utf8", L"(none)", buf, 16, iniPath.c_str());
+            return listedUtf8 ? std::wstring(buf) : std::wstring(L"(not connected)");
+        };
+        std::wstring v = detected(L"it-utf8-posix");
+        Check(v == L"1", "a POSIX locale is taken as UTF-8 (utf8=" + Narrow(v) + ")");
+        v = detected(L"it-utf8-koi8");
+        Check(v == L"0", "a KOI8-R locale keeps the codepage (utf8=" + Narrow(v) + ")");
+        v = detected(L"it-utf8-win");
+        Check(v == L"1", "a server named OpenSSH_for_Windows is UTF-8 whatever its locale (utf8=" +
+                         Narrow(v) + ")");
+        std::printf("%d passed, %d failed, %d known\n", g_passed, g_failed, g_known);
+        return g_failed == 0 ? 0 : 1;
+    }
+
     if (mode == L"hostkey") {
         // The server gets a new host key while the session is open. The
         // reconnect that follows has to ask about it, as the first connect

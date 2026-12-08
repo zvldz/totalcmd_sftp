@@ -27,7 +27,7 @@ sftp, scp, scponly, shell, text, text-scp, text-scponly, scponly-noisy,
 scp-noisy, shell-noisy, sftp-openssl, nosub, nosub-bad, postcmd, key-utf8, key-cp1251,
 classic-gate, secrets, magic, imports, pass-store, jump-key, jump-pass, jump-ref, socks5,
 socks5-auth, socks4, socks4a, http-proxy, http-auth, ipv6, hostkey, netfail,
-php, php74 (default: all).
+utf8-detect, php, php74 (default: all).
   text*      text mode (CRLF <-> LF) over SFTP, SCP and SCP-only
   *-noisy    SCP-only, SCP beside SFTP and the shell transfer as a user whose
              .bashrc prints a line for every command, ahead of what the command
@@ -66,6 +66,8 @@ php, php74 (default: all).
              long for its buffer, a server that never answers the handshake,
              a SOCKS5 and an HTTP proxy given a wrong password; each fails,
              and in time
+  utf8-detect  sessions without utf8= set: a POSIX locale and a server that
+             names itself OpenSSH_for_Windows get UTF-8, a KOI8-R locale not
   php, php74 the extra build (bin\SFTPplug-extra.zip) against the PHP Agent
              bench in tools\php-agent-test, PHP 8.3 and PHP 7.4, started here;
              the files go to the agent's root
@@ -76,7 +78,7 @@ php, php74 (default: all).
 #>
 param(
     [ValidateSet('x64', 'x86', 'both')] [string]$Arch = 'both',
-    [string[]]$Modes = @('sftp', 'scp', 'scponly', 'shell', 'text', 'text-scp', 'text-scponly', 'scponly-noisy', 'scp-noisy', 'shell-noisy', 'sftp-openssl', 'nosub', 'nosub-bad', 'postcmd', 'key-utf8', 'key-cp1251', 'classic-gate', 'secrets', 'magic', 'imports', 'pass-store', 'jump-key', 'jump-pass', 'jump-ref', 'socks5', 'socks5-auth', 'socks4', 'socks4a', 'http-proxy', 'http-auth', 'ipv6', 'hostkey', 'netfail', 'php', 'php74'),
+    [string[]]$Modes = @('sftp', 'scp', 'scponly', 'shell', 'text', 'text-scp', 'text-scponly', 'scponly-noisy', 'scp-noisy', 'shell-noisy', 'sftp-openssl', 'nosub', 'nosub-bad', 'postcmd', 'key-utf8', 'key-cp1251', 'classic-gate', 'secrets', 'magic', 'imports', 'pass-store', 'jump-key', 'jump-pass', 'jump-ref', 'socks5', 'socks5-auth', 'socks4', 'socks4a', 'http-proxy', 'http-auth', 'ipv6', 'hostkey', 'netfail', 'utf8-detect', 'php', 'php74'),
     [string]$RemoteBase = '/tmp',
     [switch]$VerboseLog
 )
@@ -90,7 +92,7 @@ $KeyFileUtf8 = Join-Path $Bench 'keys\id_ed25519_utf8'
 $KeyFileCp1251 = Join-Path $Bench 'keys\id_ed25519_cp1251'
 
 $Modes = @($Modes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$knownModes = 'sftp', 'scp', 'scponly', 'shell', 'text', 'text-scp', 'text-scponly', 'scponly-noisy', 'scp-noisy', 'shell-noisy', 'sftp-openssl', 'nosub', 'nosub-bad', 'postcmd', 'key-utf8', 'key-cp1251', 'classic-gate', 'secrets', 'magic', 'imports', 'pass-store', 'jump-key', 'jump-pass', 'jump-ref', 'socks5', 'socks5-auth', 'socks4', 'socks4a', 'http-proxy', 'http-auth', 'ipv6', 'hostkey', 'netfail', 'php', 'php74'
+$knownModes = 'sftp', 'scp', 'scponly', 'shell', 'text', 'text-scp', 'text-scponly', 'scponly-noisy', 'scp-noisy', 'shell-noisy', 'sftp-openssl', 'nosub', 'nosub-bad', 'postcmd', 'key-utf8', 'key-cp1251', 'classic-gate', 'secrets', 'magic', 'imports', 'pass-store', 'jump-key', 'jump-pass', 'jump-ref', 'socks5', 'socks5-auth', 'socks4', 'socks4a', 'http-proxy', 'http-auth', 'ipv6', 'hostkey', 'netfail', 'utf8-detect', 'php', 'php74'
 foreach ($m in $Modes) { if ($m -notin $knownModes) { throw "Unknown mode '$m'. Known: $($knownModes -join ', ')" } }
 
 # ---------------------------------------------------------------------------
@@ -198,6 +200,7 @@ $overrides = @{
                        server = '[::1]:2225' }
     hostkey       = @{ server = '127.0.0.1:2224' }
     netfail       = @{}
+    'utf8-detect' = @{}
     # PHP Agent: the password is the bench's TC_SFTP_AGENT_PSK.
     php           = @{ server = 'http://127.0.0.1:8083/sftp.php'; transfermode = '1'; privkeyfile = ''
                        password = 'plain:test-psk-change-me' }
@@ -248,6 +251,21 @@ foreach ($key in $base.Keys) { [void]$ini.AppendLine("$key=$($base[$key])") }
 server=127.0.0.1:2222
 user=tester
 password=!
+
+[it-utf8-posix]
+server=127.0.0.1:2222
+user=tester
+privkeyfile=$KeyFile
+
+[it-utf8-koi8]
+server=127.0.0.1:2222
+user=koi8
+privkeyfile=$KeyFile
+
+[it-utf8-win]
+server=127.0.0.1:2227
+user=koi8
+privkeyfile=$KeyFile
 
 [it-netfail-close]
 server=127.0.0.1:2222

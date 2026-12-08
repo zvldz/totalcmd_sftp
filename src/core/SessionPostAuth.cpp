@@ -23,37 +23,78 @@ static void SaveAutoDetectResult(pConnectSettings cs, const char* key, int value
         IniWriteString(cs->DisplayName.c_str(), key, value ? "1" : "0", cs->IniFileName.c_str());
 }
 
-// A locale names UTF-8 as "UTF-8" or "utf8" (en_US.utf8), in any case.
-static bool NamesUtf8(char* upperText) noexcept
+// Servers that name files in UTF-8 whatever the locale says: Windows ones
+// (names are UTF-16 there) and SFTP servers of their own. Matched anywhere in
+// the server's identification string, in any case.
+static bool IsUtf8ServerBanner(const char* banner)
 {
-    return strstr(upperText, "UTF-8") || strstr(upperText, "UTF8");
+    if (!banner || !banner[0])
+        return false;
+    std::string upper(banner);
+    ToUpperInPlace(upper.data());
+    static constexpr const char* kUtf8Servers[] = {
+        "FOR_WINDOWS", "WIN32-OPENSSH", "BITVISE", "FLOWSSH", "REBEX",
+        "FILEZILLA", "SFTPGO", "CRUSHFTP", "WINGFTP", "COREFTP",
+        "COMPLETEFTP", "CERBERUS", "PARAMIKO", "ASYNCSSH", "SSHD-CORE", "RUSSH",
+    };
+    for (const char* name : kUtf8Servers)
+        if (upper.find(name) != std::string::npos)
+            return true;
+    return false;
+}
+
+// A locale names UTF-8 as "UTF-8", "utf8" (en_US.utf8) or "UTF_8", in any case.
+static bool NamesUtf8(const char* upperText) noexcept
+{
+    return strstr(upperText, "UTF-8") || strstr(upperText, "UTF8") || strstr(upperText, "UTF_8");
+}
+
+// A locale that names a single-byte or a legacy multi-byte charset.
+static bool NamesLegacyCharset(const char* upperText) noexcept
+{
+    static constexpr const char* kLegacyCharsets[] = {
+        "ISO-8859", "ISO8859", "KOI8",
+        "CP125", "CP866", "CP850", "CP437", "CP852", "WINDOWS-125",
+        "EUC-", "EUCJP", "EUCKR", "EUCCN", "SHIFT_JIS", "SJIS",
+        "GBK", "GB2312", "GB18030", "BIG5",
+        "IBM8", "IBM4", "LATIN", "TIS-620", "TIS620", "PT154", "ARMSCII", "VISCII",
+    };
+    for (const char* name : kLegacyCharsets)
+        if (strstr(upperText, name))
+            return true;
+    return false;
 }
 
 int SftpSessionDetectUtf8(pConnectSettings ConnectSettings)
 {
+    if (ConnectSettings->session && IsUtf8ServerBanner(ConnectSettings->session->bannerGet())) {
+        SFTP_LOG("CONN", "UTF-8 detection: the server's banner names a UTF-8 server");
+        SaveAutoDetectResult(ConnectSettings, "utf8", AUTODETECT_ON);
+        return AUTODETECT_ON;
+    }
+
     std::array<char, 8192> reply{};
-    int hr = 0;
+    // Only a locale that names a legacy charset keeps the Windows codepage.
+    // One that names none (C, POSIX, no variable at all, a shell such as
+    // cmd.exe that does not expand them, busybox without `locale`) says
+    // nothing about the names: UTF-8 is what other clients write there,
+    // where the Windows codepage would leave names nothing on the server
+    // can read.
+    int hr = AUTODETECT_ON;
 
     reply[0] = 0;
     if (SftpQuoteCommand2(ConnectSettings, nullptr, "echo $LC_ALL $LC_CTYPE $LANG", reply.data(), reply.size()-1, 3000, 8000) == 0) {
         ToUpperInPlace(reply.data());
-        const bool noLocaleVars = reply.data()[strspn(reply.data(), " \t\r\n")] == 0;
         if (NamesUtf8(reply.data())) {
             hr = AUTODETECT_ON;
+        } else if (NamesLegacyCharset(reply.data())) {
+            hr = AUTODETECT_OFF;
         } else {
             reply[0] = 0;
-            const int localeRc = SftpQuoteCommand2(ConnectSettings, nullptr, "locale", reply.data(), reply.size()-1, 3000, 8000);
-            if (localeRc == 0) {
+            if (SftpQuoteCommand2(ConnectSettings, nullptr, "locale", reply.data(), reply.size()-1, 3000, 8000) == 0) {
                 ToUpperInPlace(reply.data());
-                if (NamesUtf8(reply.data()))
-                    hr = AUTODETECT_ON;
-            } else if (noLocaleVars) {
-                // No locale variable and no `locale` command — busybox on a
-                // camera or a router. Such a system names files in bytes and
-                // has no codepage of its own to suggest; UTF-8 is what its
-                // other clients write, where the Windows codepage would leave
-                // names nothing on the device can read.
-                hr = AUTODETECT_ON;
+                if (!NamesUtf8(reply.data()) && NamesLegacyCharset(reply.data()))
+                    hr = AUTODETECT_OFF;
             }
         }
     } else {

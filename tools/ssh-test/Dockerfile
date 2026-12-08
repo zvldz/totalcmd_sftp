@@ -15,7 +15,9 @@ RUN apt-get update \
  && mkdir -p /opt/nosum/bin \
  && for f in /usr/bin/*; do [ "${f##*/}" = sha256sum ] || ln -s "$f" /opt/nosum/bin/; done \
  && useradd -m -s /bin/bash nosum \
- && sed -i '1i PATH=/opt/nosum/bin:/usr/sbin:/sbin' /home/nosum/.bashrc
+ && sed -i '1i PATH=/opt/nosum/bin:/usr/sbin:/sbin' /home/nosum/.bashrc \
+ && useradd -m -s /bin/bash koi8 \
+ && sed -i '1i export LANG=ru_RU.KOI8-R' /home/koi8/.bashrc
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod 755 /entrypoint.sh
