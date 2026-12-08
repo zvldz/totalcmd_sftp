@@ -835,6 +835,19 @@ int wmain(int argc, wchar_t** argv)
         timed(L"\\it-netfail-httpcancel", listed);
         Check(!listed && g_messages == messagesBeforeCancel && g_proxyPasswordPrompts == proxyPromptsBefore + 1,
               "Cancel at an HTTP proxy password ends the connect without an error box");
+        // The same for a SOCKS5 proxy that picks user/password.
+        listed = true;
+        const int messagesBeforeSocksCancel = g_messages;
+        const int socksPromptsBefore = g_proxyPasswordPrompts;
+        timed(L"\\it-netfail-socks5cancel", listed);
+        Check(!listed && g_messages == messagesBeforeSocksCancel && g_proxyPasswordPrompts == socksPromptsBefore + 1,
+              "Cancel at a SOCKS5 proxy password ends the connect without an error box");
+        // A SOCKS5 proxy that takes no authentication asks for nothing.
+        listed = false;
+        const int nonePromptsBefore = g_proxyPasswordPrompts;
+        timed(L"\\it-netfail-socks5none", listed);
+        Check(listed && g_proxyPasswordPrompts == nonePromptsBefore,
+              "a SOCKS5 proxy without authentication asks no password");
         // The same at the jump host password.
         listed = true;
         const int messagesBeforeJump = g_messages;

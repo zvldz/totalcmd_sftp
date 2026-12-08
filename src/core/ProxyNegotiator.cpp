@@ -48,6 +48,24 @@ void PutPort(char* at, unsigned short port) noexcept
 // A failed exchange with the proxy is reported, a cancelled one is not.
 bool Cancelled(int rc) noexcept { return rc == SOCKET_IO_CANCELLED; }
 
+// The proxy password when none is kept, asked for at the moment the proxy
+// wants it. false is Cancel.
+bool AskProxyPassword(pConnectSettings cs, const char* kind, std::string& password)
+{
+    std::array<char, 250> label{};
+    LoadStr(label, IDS_PROXY_PASSWORD_FOR);
+    const std::string title = std::format("{}{}@{}", label.data(), cs->proxyuser, cs->proxyserver);
+    LoadStr(label, IDS_PROXY_PASSWORD);
+    std::array<char, 256> entered{};
+    const bool answered = RequestProcI(PluginNumber, RT_Password, title.c_str(), label.data(),
+                                       entered.data(), static_cast<int>(entered.size() - 1)) != 0;
+    if (answered)
+        password = entered.data();
+    SecureZeroMemory(entered.data(), entered.size());
+    SFTP_LOG("PROXY", "%s proxy password asked: answered=%d", kind, answered ? 1 : 0);
+    return answered;
+}
+
 } // namespace
 
 int SftpConnectProxyHttp(pConnectSettings ConnectSettings, LPCSTR progressbuf, int progress, int* ploop, SYSTICKS* plasttime)
@@ -59,24 +77,10 @@ int SftpConnectProxyHttp(pConnectSettings ConnectSettings, LPCSTR progressbuf, i
 
     if (!ConnectSettings->proxyuser.empty()) {
         std::string password = ConnectSettings->proxypassword;
-        if (password.empty()) {
-            std::array<char, 250> label{};
-            LoadStr(label, IDS_PROXY_PASSWORD_FOR);
-            const std::string title = std::format("{}{}@{}", label.data(),
-                                                  ConnectSettings->proxyuser, ConnectSettings->proxyserver);
-            LoadStr(label, IDS_PROXY_PASSWORD);
-            std::array<char, 256> entered{};
-            const bool answered = RequestProcI(PluginNumber, RT_Password, title.c_str(), label.data(),
-                                               entered.data(), static_cast<int>(entered.size() - 1)) != 0;
-            if (answered)
-                password = entered.data();
-            SecureZeroMemory(entered.data(), entered.size());
-            SFTP_LOG("PROXY", "HTTP proxy password asked: answered=%d", answered ? 1 : 0);
-            // Cancel ends the connect here, without a request that could
-            // only be refused and without an error box.
-            if (!answered)
-                return -1;
-        }
+        // Cancel ends the connect here, without a request that could only
+        // be refused and without an error box.
+        if (password.empty() && !AskProxyPassword(ConnectSettings, "HTTP", password))
+            return -1;
         // Sized up front: a string that grows reallocates and leaves the
         // credentials behind in the freed buffer, where no wipe reaches.
         std::string credentials;
@@ -191,7 +195,7 @@ int SftpConnectProxySocks5(pConnectSettings ConnectSettings, int connecttoport, 
 {
     const std::string& server = ConnectSettings->server;
     const std::string& user = ConnectSettings->proxyuser;
-    const std::string& password = ConnectSettings->proxypassword;
+    std::string password = ConnectSettings->proxypassword;
     std::array<char, 1024> buf{};
 
     // Greeting: the methods offered, user/password only with a user set.
@@ -218,8 +222,13 @@ int SftpConnectProxySocks5(pConnectSettings ConnectSettings, int connecttoport, 
     }
 
     if (method == SOCKS5_AUTH_USERPASS) {
+        // Asked only now: a proxy that takes no authentication asks nothing.
+        // Cancel ends the connect here, without an error box.
+        if (password.empty() && !AskProxyPassword(ConnectSettings, "SOCKS5", password))
+            return -2;
         // RFC 1929: VER, ULEN, UNAME, PLEN, PASSWD - each length one byte.
         if (user.size() > 255 || password.size() > 255) {
+            SecureZeroMemory(password.data(), password.size());
             LoadStr(buf, IDS_SOCKS5PROXYERR);
             ShowError(buf.data());
             return -2;
@@ -229,6 +238,7 @@ int SftpConnectProxySocks5(pConnectSettings ConnectSettings, int connecttoport, 
         memcpy(&buf[2], user.data(), user.size());
         buf[2 + user.size()] = static_cast<char>(password.size());
         memcpy(&buf[3 + user.size()], password.data(), password.size());
+        SecureZeroMemory(password.data(), password.size());
         const int length = static_cast<int>(3 + user.size() + password.size());
         sent = mysend(ConnectSettings->sock, buf.data(), length, 0, progressbuf, progress, ploop, plasttime);
         SecureZeroMemory(buf.data(), buf.size());

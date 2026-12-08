@@ -299,6 +299,18 @@ user=tester
 privkeyfile=$KeyFile
 proxynr=10
 
+[it-netfail-socks5cancel]
+server=ssh:22
+user=tester
+privkeyfile=$KeyFile
+proxynr=12
+
+[it-netfail-socks5none]
+server=ssh:22
+user=tester
+privkeyfile=$KeyFile
+proxynr=13
+
 [proxy]
 proxytype=4
 proxyserver=127.0.0.1:1080
@@ -351,6 +363,16 @@ proxyuser=proxyuser
 [proxy11]
 proxytype=4
 proxyserver=127.0.0.1:2292
+
+[proxy12]
+proxytype=4
+proxyserver=127.0.0.1:1081
+proxyuser=proxyuser
+
+[proxy13]
+proxytype=4
+proxyserver=127.0.0.1:1080
+proxyuser=proxyuser
 
 "@)
 [System.IO.File]::WriteAllText((Join-Path $iniDir 'sftpplug.ini'), $ini.ToString(), [System.Text.UTF8Encoding]::new($false))

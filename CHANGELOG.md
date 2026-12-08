@@ -76,6 +76,11 @@ This fork started from wesmar's plugin as of 24 March 2026.
   buffer behind; the connection ends then, but the memory stayed taken
   until Total Commander closed. It is freed now. *Found in a review of
   numbereleven-a's fork.*
+- **A SOCKS5 proxy asks for its password.** With a proxy user set and no
+  password kept, the connect dialog sent the proxy an empty password, and
+  the proxy's refusal was all that came of it. The password is now asked
+  for when the proxy wants one — a proxy that takes no authentication asks
+  nothing — and Cancel there ends the connect without an error box.
 
 ## 10.4.0.0 — 2026-12-03
 
